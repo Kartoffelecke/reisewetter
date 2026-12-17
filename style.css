@@ -107,6 +107,40 @@ header h1 {
   background: #ecece8;
 }
 
+.forecast-toggle {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  padding-top: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+#forecast-note {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+#forecast-note[hidden] {
+  display: none;
+}
+
+.note-dash,
+.note-dot {
+  display: inline-block;
+  width: 22px;
+  vertical-align: middle;
+  margin-left: 4px;
+  border-top: 2px dashed var(--text-muted);
+}
+
+.note-dot {
+  border-top-style: dotted;
+}
+
 #marker-legend {
   display: flex;
   flex-wrap: wrap;
@@ -343,8 +377,19 @@ footer {
   display: none;
 }
 
-.popup-status.error {
+.popup-status.error,
+.popup-forecast.error {
   color: #cc3333;
+}
+
+.popup-forecast {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.popup-forecast:empty {
+  display: none;
 }
 
 .popup-remove {

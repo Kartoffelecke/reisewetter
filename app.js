@@ -165,12 +165,13 @@ function buildPopupContent(marker) {
   const title = L.DomUtil.create('div', 'popup-title', container);
   const coords = L.DomUtil.create('div', 'popup-coords', container);
   const status = L.DomUtil.create('div', 'popup-status', container);
+  const forecast = L.DomUtil.create('div', 'popup-forecast', container);
   const removeBtn = L.DomUtil.create('button', 'popup-remove', container);
   removeBtn.type = 'button';
   removeBtn.textContent = '× Remove';
   removeBtn.addEventListener('click', () => removeMarker(marker));
 
-  marker._popupEls = { title, coords, status };
+  marker._popupEls = { title, coords, status, forecast };
   refreshPopupContent(marker);
   return container;
 }
@@ -190,6 +191,8 @@ function refreshPopupContent(marker) {
   } else {
     els.status.textContent = '';
   }
+  els.forecast.textContent = forecastStatusText(marker);
+  els.forecast.classList.toggle('error', !!(marker.forecast && marker.forecast.status === 'error'));
 }
 
 function markerLabel(marker) {
@@ -216,6 +219,7 @@ function createMarker(lat, lon) {
     cell: null,
     place: null,
     weeklyStats: null,
+    forecast: null,
   };
 
   const leafletMarker = L.marker([lat, lon], { draggable: true, icon: buildIcon(marker) }).addTo(map);
@@ -268,6 +272,7 @@ function loadMarkerData(marker) {
     }
   }
   updateMarkerVisual(marker);
+  requestForecast(marker);
 }
 
 // ---- INDEXEDDB ----
@@ -488,6 +493,210 @@ function nearestPlace(lat, lng) {
   if (!pick) return null;
   const name = `${places.names[pick.i]}, ${countryName(places.countries[pick.i])}`;
   return { label: pick.km > 12 ? `near ${name}` : name, km: pick.km };
+}
+
+// ---- FORECAST (Open-Meteo, fetched live per marker) ----
+
+// Two sources, both free for non-commercial use without a key (CORS enabled):
+// - 16-day forecast (best available models for the location), drawn dashed;
+// - ECMWF EC46 ensemble, 51 members up to ~45 days, drawn dotted as median with a 10-90 % band.
+const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+const OUTLOOK_URL = 'https://seasonal-api.open-meteo.com/v1/seasonal';
+const FORECAST_TTL_MS = 3 * 3600 * 1000;
+const FORECAST_CACHE_PREFIX = 'reisewetter.forecast.v1.';
+const FORECAST_TOGGLE_KEY = 'reisewetter.showForecast';
+const RAIN_DAY_MM = 0.25; // same threshold as the climate data's rain days
+const FORECAST_VARS = { tmax: 'temperature_2m_max', tmin: 'temperature_2m_min', precip: 'precipitation_sum' };
+
+let showForecast = (() => {
+  try { return localStorage.getItem(FORECAST_TOGGLE_KEY) !== '0'; } catch (err) { return true; }
+})();
+const forecastRequests = new Map(); // key -> pending promise, so markers at one spot share a request
+
+function forecastKey(lat, lon) {
+  const lng = ((((lon + 180) % 360) + 360) % 360) - 180;
+  return `${lat.toFixed(2)},${lng.toFixed(2)}`;
+}
+
+function readForecastCache(key) {
+  try {
+    const entry = JSON.parse(localStorage.getItem(FORECAST_CACHE_PREFIX + key));
+    if (entry && Date.now() - entry.fetched < FORECAST_TTL_MS) return entry;
+  } catch (err) { /* ignore unreadable cache */ }
+  return null;
+}
+
+function writeForecastCache(key, data) {
+  try {
+    // Drop expired entries first so the cache cannot grow without bound.
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(FORECAST_CACHE_PREFIX)) {
+        try {
+          if (Date.now() - JSON.parse(localStorage.getItem(k)).fetched >= FORECAST_TTL_MS) localStorage.removeItem(k);
+        } catch (err) { localStorage.removeItem(k); }
+      }
+    }
+    localStorage.setItem(FORECAST_CACHE_PREFIX + key, JSON.stringify(data));
+  } catch (err) { /* storage full or unavailable: keep in memory only */ }
+}
+
+async function fetchJson(url) {
+  const res = await fetch(url);
+  if (!res.ok) {
+    let reason = '';
+    try { reason = (await res.json()).reason || ''; } catch (err) { /* not JSON */ }
+    throw new Error(reason || `HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+// Keeps only what the charts need: per variable, the control run and every ensemble member.
+function compactEnsemble(daily) {
+  const out = { time: daily.time };
+  for (const [name, api] of Object.entries(FORECAST_VARS)) {
+    out[name] = Object.keys(daily)
+      .filter((k) => k === api || k.startsWith(api + '_member'))
+      .map((k) => daily[k].map((v) => (v == null ? null : Math.round(v * 10) / 10)));
+  }
+  return out;
+}
+
+async function loadForecastData(key) {
+  const cached = readForecastCache(key);
+  if (cached) return cached;
+  if (forecastRequests.has(key)) return forecastRequests.get(key);
+  const [lat, lon] = key.split(',');
+  const common = `latitude=${lat}&longitude=${lon}&daily=${Object.values(FORECAST_VARS).join(',')}&timezone=auto`;
+  const promise = (async () => {
+    const [short, ext] = await Promise.allSettled([
+      fetchJson(`${FORECAST_URL}?${common}&forecast_days=16&past_days=3`),
+      fetchJson(`${OUTLOOK_URL}?${common}&models=ecmwf_ec46&forecast_days=46`),
+    ]);
+    if (short.status === 'rejected' && ext.status === 'rejected') throw short.reason;
+    const data = {
+      fetched: Date.now(),
+      short: short.status === 'fulfilled' ? short.value.daily : null,
+      ext: ext.status === 'fulfilled' ? compactEnsemble(ext.value.daily) : null,
+      errors: [short, ext].filter((r) => r.status === 'rejected').map((r) => r.reason.message),
+    };
+    if (!data.errors.length) writeForecastCache(key, data);
+    return data;
+  })();
+  forecastRequests.set(key, promise);
+  try {
+    return await promise;
+  } finally {
+    forecastRequests.delete(key);
+  }
+}
+
+// Chart position of a date: week bins are plotted at their centre day, so day-of-year d sits at (d + 3) / 7.
+function dateToX(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  const doy = (Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400000 + 1;
+  return (doy + 3) / 7;
+}
+
+function formatDate(date) {
+  const [, m, d] = date.split('-').map(Number);
+  return `${d} ${MONTH_LABELS[m - 1]}`;
+}
+
+function quantile(sorted, q) {
+  const pos = (sorted.length - 1) * q, i = Math.floor(pos), f = pos - i;
+  return i + 1 < sorted.length ? sorted[i] + f * (sorted[i + 1] - sorted[i]) : sorted[i];
+}
+
+// Centred 7-day rain total and rain-day count, comparable to the weekly climate values.
+function weeklyRain(precip, i) {
+  let sum = 0, days = 0;
+  for (let j = i - 3; j <= i + 3; j++) {
+    const v = precip[j];
+    if (v == null) return null;
+    sum += v;
+    if (v >= RAIN_DAY_MM) days++;
+  }
+  return { sum, days };
+}
+
+// Turns the raw forecast into chart points per climate variable:
+// { short: [{x, y, date}], ext: [{x, y, lo, hi, date}] }.
+function buildForecastSeries(data) {
+  const series = {};
+  for (const v of ['tmax', 'tmin', 'rain_mm', 'rain_days']) series[v] = { short: [], ext: [] };
+  const lastShort = { temp: '', rain: '' };
+
+  const s = data.short;
+  if (s) {
+    const today = 3; // past_days=3: index 3 is today (location's time zone)
+    for (let i = today; i < s.time.length; i++) {
+      const x = dateToX(s.time[i]), date = formatDate(s.time[i]);
+      for (const [name, api] of [['tmax', FORECAST_VARS.tmax], ['tmin', FORECAST_VARS.tmin]]) {
+        const y = s[api][i];
+        if (y != null) { series[name].short.push({ x, y, date }); lastShort.temp = s.time[i]; }
+      }
+      const r = weeklyRain(s[FORECAST_VARS.precip], i);
+      if (r) {
+        series.rain_mm.short.push({ x, y: r.sum, date: `week around ${date}` });
+        series.rain_days.short.push({ x, y: r.days, date: `week around ${date}` });
+        lastShort.rain = s.time[i];
+      }
+    }
+  }
+
+  const e = data.ext;
+  if (e) {
+    const band = (values) => {
+      const vals = values.filter((v) => v != null).sort((a, b) => a - b);
+      return vals.length >= 10 ? { y: quantile(vals, 0.5), lo: quantile(vals, 0.1), hi: quantile(vals, 0.9) } : null;
+    };
+    for (let i = 0; i < e.time.length; i++) {
+      const x = dateToX(e.time[i]), date = formatDate(e.time[i]);
+      if (e.time[i] > lastShort.temp) {
+        for (const name of ['tmax', 'tmin']) {
+          const b = band(e[name].map((member) => member[i]));
+          if (b) series[name].ext.push(Object.assign({ x, date }, b));
+        }
+      }
+      if (e.time[i] > lastShort.rain) {
+        const rains = e.precip.map((member) => weeklyRain(member, i)).filter(Boolean);
+        const sums = band(rains.map((r) => r.sum)), days = band(rains.map((r) => r.days));
+        if (sums) series.rain_mm.ext.push(Object.assign({ x, date: `week around ${date}` }, sums));
+        if (days) series.rain_days.ext.push(Object.assign({ x, date: `week around ${date}` }, days));
+      }
+    }
+  }
+  return series;
+}
+
+function requestForecast(marker) {
+  if (!showForecast) return;
+  const key = forecastKey(marker.lat, marker.lon);
+  if (marker.forecast && marker.forecast.key === key) return; // already loading, loaded or failed for this spot
+  marker.forecast = { key, status: 'loading' };
+  loadForecastData(key)
+    .then((data) => {
+      if (!marker.forecast || marker.forecast.key !== key) return;
+      marker.forecast = { key, status: 'ready', fetched: data.fetched, series: buildForecastSeries(data), errors: data.errors };
+    })
+    .catch((err) => {
+      if (!marker.forecast || marker.forecast.key !== key) return;
+      marker.forecast = { key, status: 'error', error: err.message || String(err) };
+    })
+    .finally(() => {
+      refreshPopupContent(marker);
+      renderAllCharts();
+    });
+}
+
+function forecastStatusText(marker) {
+  const f = marker.forecast;
+  if (!showForecast || !f) return '';
+  if (f.status === 'loading') return 'Forecast: loading…';
+  if (f.status === 'error') return `Forecast unavailable: ${f.error}`;
+  const time = new Date(f.fetched).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `Forecast fetched ${time}` + (f.errors.length ? ` (partly unavailable: ${f.errors.join('; ')})` : '');
 }
 
 // ---- DATA LOADING ----
@@ -934,6 +1143,50 @@ function buildTrace(marker, xs, values) {
   };
 }
 
+// Splits points where the date wraps past 31 Dec back to the start of the chart.
+function splitAtYearEnd(points) {
+  const segments = [];
+  let current = [];
+  for (const p of points) {
+    if (current.length && p.x < current[current.length - 1].x) { segments.push(current); current = []; }
+    current.push(p);
+  }
+  if (current.length) segments.push(current);
+  return segments;
+}
+
+function buildForecastTraces(marker, variable, unit) {
+  const f = marker.forecast;
+  if (!showForecast || !f || f.status !== 'ready') return [];
+  const s = f.series[variable], label = markerLabel(marker), traces = [];
+  const fmt = variable === 'rain_days' ? '.1f' : '.1f';
+  const fill = `rgba(${hexToRgb(marker.color).join(',')},0.15)`;
+  for (const seg of splitAtYearEnd(s.ext)) {
+    traces.push({
+      type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false,
+      x: seg.map((p) => p.x).concat(seg.map((p) => p.x).reverse()),
+      y: seg.map((p) => p.hi).concat(seg.map((p) => p.lo).reverse()),
+      fill: 'toself', fillcolor: fill, line: { color: 'transparent' },
+    });
+    traces.push({
+      type: 'scatter', mode: 'lines', name: `${label} · 6-week outlook`,
+      x: seg.map((p) => p.x), y: seg.map((p) => p.y), text: seg.map((p) => p.date),
+      customdata: seg.map((p) => [p.lo, p.hi]),
+      hovertemplate: `%{y:${fmt}} ${unit} (%{customdata[0]:${fmt}}–%{customdata[1]:${fmt}}), %{text}`,
+      line: { color: marker.color, width: 1.5, dash: 'dot' },
+    });
+  }
+  for (const seg of splitAtYearEnd(s.short)) {
+    traces.push({
+      type: 'scatter', mode: 'lines', name: `${label} · forecast`,
+      x: seg.map((p) => p.x), y: seg.map((p) => p.y), text: seg.map((p) => p.date),
+      hovertemplate: `%{y:${fmt}} ${unit}, %{text}`,
+      line: { color: marker.color, width: 2, dash: 'dash' },
+    });
+  }
+  return traces;
+}
+
 function chartLayout(spec) {
   return {
     margin: { l: 50, r: 10, t: 10, b: 30 },
@@ -942,7 +1195,7 @@ function chartLayout(spec) {
       tickmode: 'array',
       tickvals: MONTH_TICK_VALUES,
       ticktext: MONTH_LABELS,
-      range: [0.5, WEEKS + 0.5],
+      range: [0.5, WEEKS + 0.75], // room for the last days of the year in forecasts
       fixedrange: true,
       tickangle: 0, // keep month names horizontal on narrow screens
       tickfont: { size: window.innerWidth < 500 ? 9 : 12 },
@@ -969,10 +1222,12 @@ function initCharts() {
 
 function renderAllCharts() {
   const readyMarkers = markers.filter((m) => m.status === 'ready');
+  document.getElementById('forecast-note').hidden = !(showForecast && readyMarkers.some((m) => m.forecast && m.forecast.status === 'ready'));
   const xs = Array.from({ length: WEEKS }, (_, i) => i + 1);
 
   for (const spec of CHART_SPECS) {
     const traces = readyMarkers.map((m) => buildTrace(m, xs, m.weeklyStats[spec.variable]));
+    for (const m of readyMarkers) traces.push(...buildForecastTraces(m, spec.variable, spec.yTitle));
     Plotly.react(spec.id, traces, chartLayout(spec), PLOTLY_CONFIG);
   }
 }
@@ -993,6 +1248,18 @@ function setWeek(week) {
 
 weekInput.addEventListener('input', () => setWeek(parseInt(weekInput.value, 10)));
 document.getElementById('current-week-btn').addEventListener('click', () => setWeek(currentWeek()));
+const forecastToggle = document.getElementById('forecast-toggle');
+forecastToggle.checked = showForecast;
+forecastToggle.addEventListener('change', () => {
+  showForecast = forecastToggle.checked;
+  try { localStorage.setItem(FORECAST_TOGGLE_KEY, showForecast ? '1' : '0'); } catch (err) { /* ignore */ }
+  for (const m of markers) {
+    if (showForecast) requestForecast(m);
+    refreshPopupContent(m);
+  }
+  renderAllCharts();
+});
+
 overlaySelect.addEventListener('change', () => {
   overlayVariable = overlaySelect.value;
   renderOverlay();

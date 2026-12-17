@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Bump the version here and in the ?v= of app.js and style.css on every release,
      so browsers fetch the new files instead of their cached copies. -->
-<meta name="app-version" content="2.1.0">
+<meta name="app-version" content="2.2.0">
 <title>Reisewetter — Travel Weather Comparison</title>
 
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -14,7 +14,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 
-<link rel="stylesheet" href="style.css?v=2.1.0">
+<link rel="stylesheet" href="style.css?v=2.2.0">
 </head>
 <body>
 
@@ -36,6 +36,7 @@
       <div id="week-label"></div>
     </div>
     <button type="button" id="current-week-btn">This week</button>
+    <label class="forecast-toggle" title="Show the weather forecast for your markers in the charts (Open-Meteo)"><input type="checkbox" id="forecast-toggle" checked> Forecast</label>
   </div>
   <div id="marker-legend"></div>
 </header>
@@ -44,6 +45,11 @@
   <div id="map"></div>
 
   <div id="charts">
+    <div id="forecast-note" hidden>
+      <span class="note-dash"></span> 16-day forecast
+      <span class="note-dot"></span> ECMWF outlook to ~6 weeks (median, band = 80 % of runs)
+      · rain as 7-day totals
+    </div>
     <div class="chart-card">
       <h2>Max Temperature (°C)</h2>
       <div id="chart-tmax" class="chart"></div>
@@ -66,7 +72,7 @@
 <footer>
   <span id="version-label"></span>
   <span id="data-label"></span>
-  <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0)</span>
+  <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0) · Forecast: Open-Meteo (CC BY 4.0)</span>
   <button type="button" id="hard-reload-btn" title="Fetch the newest version of the app, bypassing the browser cache">Reload latest version</button>
 </footer>
 
@@ -93,6 +99,6 @@
   </div>
 </div>
 
-<script src="app.js?v=2.1.0"></script>
+<script src="app.js?v=2.2.0"></script>
 </body>
 </html>

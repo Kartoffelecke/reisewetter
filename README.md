@@ -1,6 +1,6 @@
 # Reisewetter
 
-An interactive, client-side travel weather comparison map. Click anywhere on the world map to drop a marker; the app plots weekly average max/min temperature, rain days and rainfall for that location so you can compare multiple destinations side by side. Markers are labelled with the nearest city or town. A colour overlay shows any of these values worldwide for a selected week. Click its legend to choose the colour scale and range.
+An interactive, client-side travel weather comparison map. Click anywhere on the world map to drop a marker; the app plots weekly average max/min temperature, rain days and rainfall for that location so you can compare multiple destinations side by side. Markers are labelled with the nearest city or town. A colour overlay shows any of these values worldwide for a selected week. Click its legend to choose the colour scale and range. When "Forecast" is on, each marker also shows the [Open-Meteo](https://open-meteo.com/) 16-day forecast (dashed) and the ECMWF EC46 outlook to about six weeks (dotted, with the 10–90 % range of its 51 runs). These come live from Open-Meteo's free API and are cached in the browser for 3 hours.
 
 Live demo: https://kartoffelecke.github.io/reisewetter/
 
