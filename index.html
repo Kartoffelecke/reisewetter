@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Bump the version here and in the ?v= of app.js and style.css on every release,
      so browsers fetch the new files instead of their cached copies. -->
-<meta name="app-version" content="2.2.0">
+<meta name="app-version" content="2.3.0">
 <title>Reisewetter — Travel Weather Comparison</title>
 
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -14,7 +14,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 
-<link rel="stylesheet" href="style.css?v=2.2.0">
+<link rel="stylesheet" href="style.css?v=2.3.0">
 </head>
 <body>
 
@@ -45,10 +45,14 @@
   <div id="map"></div>
 
   <div id="charts">
-    <div id="forecast-note" hidden>
-      <span class="note-dash"></span> 16-day forecast
-      <span class="note-dot"></span> ECMWF outlook to ~6 weeks (median, band = 80 % of runs)
-      · rain as 7-day totals
+    <div id="chart-toolbar">
+      <span id="forecast-note" hidden>
+        <span class="note-dash"></span> 16-day forecast
+        <span class="note-dot"></span> ECMWF outlook (~6 weeks)
+        · fc. ± = spread of ECMWF runs
+      </span>
+      <span id="zoom-hint">Drag across a chart to zoom</span>
+      <button type="button" id="reset-zoom" hidden>Reset zoom</button>
     </div>
     <div class="chart-card">
       <h2>Max Temperature (°C)</h2>
@@ -99,6 +103,6 @@
   </div>
 </div>
 
-<script src="app.js?v=2.2.0"></script>
+<script src="app.js?v=2.3.0"></script>
 </body>
 </html>

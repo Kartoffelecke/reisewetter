@@ -118,10 +118,34 @@ header h1 {
   cursor: pointer;
 }
 
-#forecast-note {
+#chart-toolbar {
   flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   font-size: 11px;
   color: var(--text-muted);
+}
+
+#zoom-hint[hidden],
+#reset-zoom[hidden] {
+  display: none;
+}
+
+#zoom-hint,
+#reset-zoom {
+  margin-left: auto;
+}
+
+#reset-zoom {
+  padding: 2px 8px;
+  font-size: 11px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--accent);
+  cursor: pointer;
 }
 
 #forecast-note[hidden] {

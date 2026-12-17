@@ -25,7 +25,8 @@ const CHART_SPECS = [
   { id: 'chart-raindays', variable: 'rain_days', yTitle: 'days' },
   { id: 'chart-rainmm', variable: 'rain_mm', yTitle: 'mm' },
 ];
-const PLOTLY_CONFIG = { responsive: true, displayModeBar: false, scrollZoom: false, doubleClick: false };
+const PLOTLY_CONFIG = { responsive: true, displayModeBar: false, scrollZoom: false, doubleClick: false, showTips: false };
+const DEFAULT_X_RANGE = [0.5, 52.75]; // weeks, with room for the last days of the year in forecasts
 
 // Data files are downloaded once and kept in IndexedDB. The manifest lists them with
 // size and SHA-256; formats are documented in data/README.md.
@@ -197,6 +198,11 @@ function refreshPopupContent(marker) {
 
 function markerLabel(marker) {
   return marker.place ? marker.place.label : `${marker.lat.toFixed(2)}, ${marker.lon.toFixed(2)}`;
+}
+
+// Short name for chart tooltips: just the place, without country.
+function markerShortLabel(marker) {
+  return marker.place ? marker.place.name : `${marker.lat.toFixed(1)}, ${marker.lon.toFixed(1)}`;
 }
 
 function updateMarkerVisual(marker) {
@@ -492,7 +498,7 @@ function nearestPlace(lat, lng) {
   const pick = best || (nearest && nearest.km <= 150 ? nearest : null);
   if (!pick) return null;
   const name = `${places.names[pick.i]}, ${countryName(places.countries[pick.i])}`;
-  return { label: pick.km > 12 ? `near ${name}` : name, km: pick.km };
+  return { label: pick.km > 12 ? `near ${name}` : name, name: places.names[pick.i], km: pick.km };
 }
 
 // ---- FORECAST (Open-Meteo, fetched live per marker) ----
@@ -670,6 +676,67 @@ function buildForecastSeries(data) {
   return series;
 }
 
+// Forecast per climate week bin, for the tooltips: { variable: [52 x ({y, z} | null)] }.
+// y uses the 16-day forecast where available, else the EC46 median; z is half the EC46 10-90 % range.
+// Rain is scaled to 7 days; bins with fewer than 3 forecast days are left out.
+function buildWeeklyForecast(data) {
+  const s = data.short, e = data.ext;
+  const days = new Map(); // date -> { bin, short: {tmax, tmin, precip}, ext: index into e }
+  const binOf = (date) => {
+    const [y, m, d] = date.split('-').map(Number);
+    return Math.min(51, Math.floor(((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400000) / 7));
+  };
+  const today = s ? s.time[3] : e.time[0];
+  if (s) {
+    s.time.forEach((date, i) => {
+      if (date < today) return;
+      const v = { tmax: s[FORECAST_VARS.tmax][i], tmin: s[FORECAST_VARS.tmin][i], precip: s[FORECAST_VARS.precip][i] };
+      if (v.tmax != null && v.tmin != null && v.precip != null) days.set(date, { bin: binOf(date), short: v });
+    });
+  }
+  if (e) {
+    e.time.forEach((date, i) => {
+      if (date < today || e.tmax[0][i] == null) return;
+      const entry = days.get(date) || { bin: binOf(date) };
+      entry.ext = i;
+      days.set(date, entry);
+    });
+  }
+  const bins = new Map();
+  for (const entry of days.values()) {
+    if (!bins.has(entry.bin)) bins.set(entry.bin, []);
+    bins.get(entry.bin).push(entry);
+  }
+  const out = { tmax: [], tmin: [], rain_mm: [], rain_days: [] };
+  for (const k of Object.keys(out)) out[k] = new Array(WEEKS).fill(null);
+  const median = (vals) => quantile(vals.slice().sort((a, b) => a - b), 0.5);
+  const spread = (vals) => {
+    const v = vals.filter((x) => x != null && Number.isFinite(x)).sort((a, b) => a - b);
+    return v.length >= 10 ? (quantile(v, 0.9) - quantile(v, 0.1)) / 2 : null;
+  };
+  for (const [bin, entries] of bins) {
+    const n = entries.length;
+    if (n < 3) continue;
+    const allExt = e && entries.every((en) => en.ext != null);
+    const dayValue = (en, name) => (en.short ? en.short[name] : median(e[name].map((m) => m[en.ext]).filter((v) => v != null)));
+    for (const name of ['tmax', 'tmin']) {
+      const y = entries.reduce((sum, en) => sum + dayValue(en, name), 0) / n;
+      const z = allExt ? spread(e[name].map((m) => entries.reduce((sum, en) => sum + m[en.ext], 0) / n)) : null;
+      out[name][bin] = { y, z };
+    }
+    const precip = entries.map((en) => dayValue(en, 'precip'));
+    out.rain_mm[bin] = {
+      y: (precip.reduce((a, b) => a + b, 0) * 7) / n,
+      z: allExt ? spread(e.precip.map((m) => (entries.reduce((sum, en) => sum + m[en.ext], 0) * 7) / n)) : null,
+    };
+    out.rain_days[bin] = {
+      y: (precip.filter((v) => v >= RAIN_DAY_MM).length * 7) / n,
+      z: allExt ? spread(e.precip.map((m) => (entries.filter((en) => m[en.ext] >= RAIN_DAY_MM).length * 7) / n)) : null,
+    };
+  }
+  return out;
+}
+
 function requestForecast(marker) {
   if (!showForecast) return;
   const key = forecastKey(marker.lat, marker.lon);
@@ -678,7 +745,10 @@ function requestForecast(marker) {
   loadForecastData(key)
     .then((data) => {
       if (!marker.forecast || marker.forecast.key !== key) return;
-      marker.forecast = { key, status: 'ready', fetched: data.fetched, series: buildForecastSeries(data), errors: data.errors };
+      marker.forecast = {
+        key, status: 'ready', fetched: data.fetched, errors: data.errors,
+        series: buildForecastSeries(data), weekly: buildWeeklyForecast(data),
+      };
     })
     .catch((err) => {
       if (!marker.forecast || marker.forecast.key !== key) return;
@@ -1133,13 +1203,30 @@ function updateLegend() {
 
 // ---- CHARTS ----
 
-function buildTrace(marker, xs, values) {
+// Tooltip format per variable: digits and unit.
+const HOVER_FORMAT = {
+  tmax: { d: 1, unit: '°C' }, tmin: { d: 1, unit: '°C' }, rain_mm: { d: 0, unit: 'mm' }, rain_days: { d: 1, unit: 'd' },
+};
+
+// The climate line carries the whole tooltip for its marker:
+// "Place: 2.5 °C (avg.) / 4.1 ± 2.3 °C (fc.)", the forecast part only for weeks that have one.
+function buildTrace(marker, xs, values, variable) {
+  const { d, unit } = HOVER_FORMAT[variable];
+  const f = marker.forecast;
+  const weekly = showForecast && f && f.status === 'ready' ? f.weekly[variable] : null;
+  const fc = xs.map((_, i) => {
+    const w = weekly && weekly[i];
+    if (!w) return '';
+    return ` / ${w.y.toFixed(d)}${w.z != null ? ` ± ${w.z.toFixed(d)}` : ''} ${unit} (fc.)`;
+  });
   return {
     type: 'scatter',
     x: xs, y: values,
     mode: 'lines',
     line: { color: marker.color, width: 2 },
     name: markerLabel(marker),
+    customdata: fc,
+    hovertemplate: `${escapeHtml(markerShortLabel(marker))}: %{y:.${d}f} ${unit} (avg.)%{customdata}<extra></extra>`,
   };
 }
 
@@ -1155,53 +1242,48 @@ function splitAtYearEnd(points) {
   return segments;
 }
 
-function buildForecastTraces(marker, variable, unit) {
+function buildForecastTraces(marker, variable) {
   const f = marker.forecast;
   if (!showForecast || !f || f.status !== 'ready') return [];
-  const s = f.series[variable], label = markerLabel(marker), traces = [];
-  const fmt = variable === 'rain_days' ? '.1f' : '.1f';
-  const fill = `rgba(${hexToRgb(marker.color).join(',')},0.15)`;
-  for (const seg of splitAtYearEnd(s.ext)) {
-    traces.push({
-      type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false,
-      x: seg.map((p) => p.x).concat(seg.map((p) => p.x).reverse()),
-      y: seg.map((p) => p.hi).concat(seg.map((p) => p.lo).reverse()),
-      fill: 'toself', fillcolor: fill, line: { color: 'transparent' },
-    });
-    traces.push({
-      type: 'scatter', mode: 'lines', name: `${label} · 6-week outlook`,
-      x: seg.map((p) => p.x), y: seg.map((p) => p.y), text: seg.map((p) => p.date),
-      customdata: seg.map((p) => [p.lo, p.hi]),
-      hovertemplate: `%{y:${fmt}} ${unit} (%{customdata[0]:${fmt}}–%{customdata[1]:${fmt}}), %{text}`,
-      line: { color: marker.color, width: 1.5, dash: 'dot' },
-    });
-  }
-  for (const seg of splitAtYearEnd(s.short)) {
-    traces.push({
-      type: 'scatter', mode: 'lines', name: `${label} · forecast`,
-      x: seg.map((p) => p.x), y: seg.map((p) => p.y), text: seg.map((p) => p.date),
-      hovertemplate: `%{y:${fmt}} ${unit}, %{text}`,
-      line: { color: marker.color, width: 2, dash: 'dash' },
-    });
-  }
+  const s = f.series[variable], traces = [];
+  const line = (seg, dash, width) => ({
+    type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false,
+    x: seg.map((p) => p.x), y: seg.map((p) => p.y),
+    line: { color: marker.color, width, dash },
+  });
+  for (const seg of splitAtYearEnd(s.ext)) traces.push(line(seg, 'dot', 1.5));
+  for (const seg of splitAtYearEnd(s.short)) traces.push(line(seg, 'dash', 2));
   return traces;
+}
+
+// Month ticks for the whole year; when zoomed in, a tick per week labelled with its first day.
+function xTicks() {
+  const r = xRange || DEFAULT_X_RANGE;
+  if (r[1] - r[0] > 16) return { tickvals: MONTH_TICK_VALUES, ticktext: MONTH_LABELS };
+  const vals = [], text = [];
+  for (let w = Math.max(1, Math.ceil(r[0])); w <= Math.min(WEEKS, Math.floor(r[1])); w++) {
+    const d = new Date(Date.UTC(2001, 0, (w - 1) * 7 + 1));
+    vals.push(w);
+    text.push(`${d.getUTCDate()} ${MONTH_LABELS[d.getUTCMonth()]}`);
+  }
+  return { tickvals: vals, ticktext: text };
 }
 
 function chartLayout(spec) {
   return {
     margin: { l: 50, r: 10, t: 10, b: 30 },
-    dragmode: false,
+    dragmode: 'zoom', // drag across a chart to zoom the weeks; y stays fixed
     xaxis: {
       tickmode: 'array',
-      tickvals: MONTH_TICK_VALUES,
-      ticktext: MONTH_LABELS,
-      range: [0.5, WEEKS + 0.75], // room for the last days of the year in forecasts
-      fixedrange: true,
+      ...xTicks(),
+      range: (xRange || DEFAULT_X_RANGE).slice(),
+      fixedrange: false,
       tickangle: 0, // keep month names horizontal on narrow screens
       tickfont: { size: window.innerWidth < 500 ? 9 : 12 },
     },
     yaxis: { title: spec.yTitle, fixedrange: true },
     hovermode: 'x unified',
+    hoverlabel: { font: { size: window.innerWidth < 500 ? 11 : 12 } },
     showlegend: false,
     shapes: [{
       type: 'line', x0: selectedWeek, x1: selectedWeek, yref: 'paper', y0: 0, y1: 1,
@@ -1210,14 +1292,43 @@ function chartLayout(spec) {
   };
 }
 
+// ---- SYNCHRONISED ZOOM ----
+
+let xRange = null; // null = whole year
+let syncingZoom = false;
+
+function setXRange(range, sourceId) {
+  xRange = range;
+  document.getElementById('reset-zoom').hidden = !range;
+  document.getElementById('zoom-hint').hidden = !!range;
+  syncingZoom = true;
+  const ticks = xTicks();
+  Promise.all(CHART_SPECS.map((s) => Plotly.relayout(s.id, Object.assign(
+    { 'xaxis.tickvals': ticks.tickvals, 'xaxis.ticktext': ticks.ticktext },
+    s.id === sourceId ? {} : { 'xaxis.range': (range || DEFAULT_X_RANGE).slice() },
+  ))))
+    .finally(() => { syncingZoom = false; });
+}
+
+function onChartRelayout(sourceId, ev) {
+  if (syncingZoom) return;
+  if (ev['xaxis.range[0]'] != null) setXRange([ev['xaxis.range[0]'], ev['xaxis.range[1]']], sourceId);
+  else if (ev['xaxis.range']) setXRange(ev['xaxis.range'].slice(), sourceId);
+  else if (ev['xaxis.autorange']) setXRange(null, null);
+}
+
 function initCharts() {
   for (const spec of CHART_SPECS) {
     Plotly.newPlot(spec.id, [], chartLayout(spec), PLOTLY_CONFIG);
+    const el = document.getElementById(spec.id);
     // Clicking a chart picks that week for the map overlay.
-    document.getElementById(spec.id).on('plotly_click', (ev) => {
+    el.on('plotly_click', (ev) => {
       if (ev.points && ev.points.length) setWeek(Math.round(ev.points[0].x));
     });
+    el.on('plotly_relayout', (ev) => onChartRelayout(spec.id, ev));
+    el.addEventListener('dblclick', () => setXRange(null, null));
   }
+  document.getElementById('reset-zoom').addEventListener('click', () => setXRange(null, null));
 }
 
 function renderAllCharts() {
@@ -1226,8 +1337,8 @@ function renderAllCharts() {
   const xs = Array.from({ length: WEEKS }, (_, i) => i + 1);
 
   for (const spec of CHART_SPECS) {
-    const traces = readyMarkers.map((m) => buildTrace(m, xs, m.weeklyStats[spec.variable]));
-    for (const m of readyMarkers) traces.push(...buildForecastTraces(m, spec.variable, spec.yTitle));
+    const traces = readyMarkers.map((m) => buildTrace(m, xs, m.weeklyStats[spec.variable], spec.variable));
+    for (const m of readyMarkers) traces.push(...buildForecastTraces(m, spec.variable));
     Plotly.react(spec.id, traces, chartLayout(spec), PLOTLY_CONFIG);
   }
 }
