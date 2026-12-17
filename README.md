@@ -1,6 +1,6 @@
 # Reisewetter
 
-An interactive, client-side travel weather comparison map. Click anywhere on the world map to drop a marker; the app fetches historical daily weather from [NASA's POWER API](https://power.larc.nasa.gov/) (1981–present) for that location and plots weekly average max/min temperature and rainfall (with uncertainty bands) so you can compare multiple destinations side by side.
+An interactive, client-side travel weather comparison map. Click anywhere on the world map to drop a marker; the app plots weekly average max/min temperature, rain days and rainfall for that location so you can compare multiple destinations side by side. A colour overlay shows any of these values worldwide for a selected week.
 
 Live demo: https://kartoffelecke.github.io/reisewetter/
 
@@ -9,7 +9,7 @@ Live demo: https://kartoffelecke.github.io/reisewetter/
 - Pure static HTML/CSS/JS — no backend, no build step, no dependencies to install.
 - Map: [Leaflet](https://leafletjs.com/) + OpenStreetMap tiles.
 - Charts: [Plotly.js](https://plotly.com/javascript/).
-- Weather data: [NASA POWER daily point API](https://power.larc.nasa.gov/docs/services/api/temporal/daily/), fetched directly from the browser and aggregated into weekly statistics client-side.
+- Climate data: ERA5 1990–2019 climatology at 0.25° (Copernicus C3S, via Google Research's WeatherBench2), reduced to weekly values and shipped as one 15 MB file in `data/`. Each browser downloads it once and keeps it in IndexedDB; after that, no network requests are needed for the data. See [`data/README.md`](data/README.md) for the format, limitations and how to rebuild it.
 
 ## Running locally
 

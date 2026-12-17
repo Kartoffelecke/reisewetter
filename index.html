@@ -19,8 +19,19 @@
   <h1>Reisewetter</h1>
   <div id="controls">
     <div class="control-group">
-      <label for="threshold-input">Rain day threshold (mm)</label>
-      <input type="number" id="threshold-input" min="0" step="0.1" value="1.0">
+      <label for="overlay-select">Map</label>
+      <select id="overlay-select">
+        <option value="tmax">Max temperature</option>
+        <option value="tmin">Min temperature</option>
+        <option value="rain_mm">Rain per week</option>
+        <option value="rain_days">Rain days per week</option>
+        <option value="">No overlay</option>
+      </select>
+    </div>
+    <div class="control-group">
+      <label for="week-input">Week</label>
+      <input type="range" id="week-input" min="1" max="52" step="1" value="1">
+      <span id="week-label"></span>
     </div>
     <div id="marker-legend"></div>
   </div>
@@ -39,11 +50,11 @@
       <div id="chart-tmin" class="chart"></div>
     </div>
     <div class="chart-card">
-      <h2>Rain Days</h2>
+      <h2>Rain Days per Week (≥ 0.25 mm)</h2>
       <div id="chart-raindays" class="chart"></div>
     </div>
     <div class="chart-card">
-      <h2>Rain (mm)</h2>
+      <h2>Rain per Week (mm)</h2>
       <div id="chart-rainmm" class="chart"></div>
     </div>
   </div>

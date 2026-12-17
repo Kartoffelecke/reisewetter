@@ -1,0 +1,8 @@
+{
+  "file": "climate-v1.bin.gz",
+  "version": 1,
+  "bytes": 14923458,
+  "raw_bytes": 80025500,
+  "sha256": "4d8cf6cb3ec358762f470c9ae13dfefdc16cd395de14f4d891f03d5316439ba4",
+  "period": "1990-2019"
+}
