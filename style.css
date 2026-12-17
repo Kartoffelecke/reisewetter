@@ -63,12 +63,22 @@ header h1 {
   white-space: nowrap;
 }
 
-#threshold-input {
-  width: 64px;
-  padding: 4px 6px;
+#overlay-select {
+  padding: 3px 6px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  font-size: 14px;
+  font-size: 13px;
+  background: var(--panel);
+}
+
+#week-input {
+  width: 160px;
+}
+
+#week-label {
+  font-size: 13px;
+  white-space: nowrap;
+  min-width: 150px;
 }
 
 #marker-legend {
@@ -253,4 +263,87 @@ header h1 {
 
 .popup-remove:hover {
   background: #a82929;
+}
+
+/* Climate data download box (top right of the map) */
+.data-control {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.2);
+  padding: 10px 12px;
+  max-width: 260px;
+  font-size: 13px;
+}
+
+.data-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.data-title.error {
+  color: #cc3333;
+}
+
+.data-text {
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.data-button {
+  background: var(--accent);
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  padding: 5px 10px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.data-button.secondary {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+
+.data-progress {
+  height: 6px;
+  background: var(--bg);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.data-progress > div {
+  height: 100%;
+  background: var(--accent);
+}
+
+/* Overlay colour legend (bottom left of the map) */
+.overlay-legend {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  width: 240px;
+}
+
+.overlay-legend-title {
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.overlay-legend-bar {
+  height: 10px;
+  border-radius: 2px;
+}
+
+.overlay-legend-scale {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+}
+
+.overlay-legend-hover {
+  margin-top: 2px;
 }
