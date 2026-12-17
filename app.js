@@ -11,11 +11,6 @@ const COLOR_PALETTE = [
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// Day-of-year each month starts on (non-leap-year basis), converted to the week-bin
-// (1-52) it falls into, so the weekly x-axis can show month names as tick labels
-// instead of week numbers.
-const MONTH_START_DOY = [1, 32, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
-const MONTH_TICK_VALUES = MONTH_START_DOY.map((doy) => Math.min(51, Math.floor((doy - 1) / 7)) + 1);
 
 const WEEKS = 52;
 
@@ -26,7 +21,27 @@ const CHART_SPECS = [
   { id: 'chart-rainmm', variable: 'rain_mm', yTitle: 'mm' },
 ];
 const PLOTLY_CONFIG = { responsive: true, displayModeBar: false, scrollZoom: false, doubleClick: false, showTips: false };
-const DEFAULT_X_RANGE = [0.5, 52.75]; // weeks, with room for the last days of the year in forecasts
+// The charts use a date axis: the 52 climate weeks sit at their centre days in the current year, and
+// the first EXT_WEEKS weeks repeat after New Year (faded), so a zoom or forecast can run Dec -> Jan.
+const REF_YEAR = new Date().getFullYear();
+const EXT_WEEKS = 9;
+const DEFAULT_X_RANGE = [`${REF_YEAR}-01-01`, `${REF_YEAR + 1}-02-15`];
+
+function isoDate(year, month0, day) {
+  return new Date(Date.UTC(year, month0, day)).toISOString().slice(0, 10);
+}
+
+// Chart x value (date string at midday) of a climate week's centre day; yearOffset 1 = next year.
+function weekCenter(week, yearOffset = 0) {
+  return `${isoDate(REF_YEAR + yearOffset, 0, (week - 1) * 7 + 4)} 12:00`;
+}
+
+// Climate week (1-52) of a chart x value or ISO date.
+function weekOfDate(value) {
+  const [y, m, d] = String(value).slice(0, 10).split('-').map(Number);
+  const doy = (Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400000 + 1;
+  return Math.min(51, Math.floor((doy - 1) / 7)) + 1;
+}
 
 // Data files are downloaded once and kept in IndexedDB. The manifest lists them with
 // size and SHA-256; formats are documented in data/README.md.
@@ -597,12 +612,8 @@ async function loadForecastData(key) {
   }
 }
 
-// Chart position of a date: week bins are plotted at their centre day, so day-of-year d sits at (d + 3) / 7.
-function dateToX(date) {
-  const [y, m, d] = date.split('-').map(Number);
-  const doy = (Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400000 + 1;
-  return (doy + 3) / 7;
-}
+// Forecast points sit at midday of their date on the chart's date axis.
+const dateToX = (date) => `${date} 12:00`;
 
 function formatDate(date) {
   const [, m, d] = date.split('-').map(Number);
@@ -682,9 +693,11 @@ function buildForecastSeries(data) {
 function buildWeeklyForecast(data) {
   const s = data.short, e = data.ext;
   const days = new Map(); // date -> { bin, short: {tmax, tmin, precip}, ext: index into e }
+  // Bin index on the chart: 0-51 for this year's weeks, 52.. for the repeated weeks after New Year.
   const binOf = (date) => {
-    const [y, m, d] = date.split('-').map(Number);
-    return Math.min(51, Math.floor(((Date.UTC(y, m - 1, d) - Date.UTC(y, 0, 1)) / 86400000) / 7));
+    const offset = Number(date.slice(0, 4)) - REF_YEAR;
+    const bin = weekOfDate(date) - 1 + offset * WEEKS;
+    return offset < 0 || bin >= WEEKS + EXT_WEEKS ? -1 : bin;
   };
   const today = s ? s.time[3] : e.time[0];
   if (s) {
@@ -704,11 +717,12 @@ function buildWeeklyForecast(data) {
   }
   const bins = new Map();
   for (const entry of days.values()) {
+    if (entry.bin < 0) continue;
     if (!bins.has(entry.bin)) bins.set(entry.bin, []);
     bins.get(entry.bin).push(entry);
   }
   const out = { tmax: [], tmin: [], rain_mm: [], rain_days: [] };
-  for (const k of Object.keys(out)) out[k] = new Array(WEEKS).fill(null);
+  for (const k of Object.keys(out)) out[k] = new Array(WEEKS + EXT_WEEKS).fill(null);
   const median = (vals) => quantile(vals.slice().sort((a, b) => a - b), 0.5);
   const spread = (vals) => {
     const v = vals.filter((x) => x != null && Number.isFinite(x)).sort((a, b) => a - b);
@@ -1210,36 +1224,36 @@ const HOVER_FORMAT = {
 
 // The climate line carries the whole tooltip for its marker:
 // "Place: 2.5 °C (avg.) / 4.1 ± 2.3 °C (fc.)", the forecast part only for weeks that have one.
-function buildTrace(marker, xs, values, variable) {
+function buildTraces(marker, values, variable) {
   const { d, unit } = HOVER_FORMAT[variable];
   const f = marker.forecast;
   const weekly = showForecast && f && f.status === 'ready' ? f.weekly[variable] : null;
-  const fc = xs.map((_, i) => {
+  const fc = (i) => {
     const w = weekly && weekly[i];
     if (!w) return '';
     return ` / ${w.y.toFixed(d)}${w.z != null ? ` ± ${w.z.toFixed(d)}` : ''} ${unit} (fc.)`;
-  });
-  return {
-    type: 'scatter',
-    x: xs, y: values,
-    mode: 'lines',
-    line: { color: marker.color, width: 2 },
-    name: markerLabel(marker),
-    customdata: fc,
-    hovertemplate: `${escapeHtml(markerShortLabel(marker))}: %{y:.${d}f} ${unit} (avg.)%{customdata}<extra></extra>`,
   };
-}
-
-// Splits points where the date wraps past 31 Dec back to the start of the chart.
-function splitAtYearEnd(points) {
-  const segments = [];
-  let current = [];
-  for (const p of points) {
-    if (current.length && p.x < current[current.length - 1].x) { segments.push(current); current = []; }
-    current.push(p);
-  }
-  if (current.length) segments.push(current);
-  return segments;
+  const weeks = Array.from({ length: WEEKS }, (_, i) => i + 1);
+  const ext = weeks.slice(0, EXT_WEEKS);
+  const line = { type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false, line: { color: marker.color, width: 2 } };
+  return [
+    // This year, then next year's first weeks (faded, they repeat January) joined across New Year.
+    Object.assign({}, line, { x: weeks.map((w) => weekCenter(w)), y: values }),
+    Object.assign({}, line, {
+      x: [weekCenter(WEEKS)].concat(ext.map((w) => weekCenter(w, 1))),
+      y: [values[WEEKS - 1]].concat(ext.map((w) => values[w - 1])),
+      opacity: 0.45,
+    }),
+    // One invisible line per place carries the tooltip, so each place appears exactly once.
+    {
+      type: 'scatter', mode: 'markers', name: markerLabel(marker), showlegend: false,
+      x: weeks.map((w) => weekCenter(w)).concat(ext.map((w) => weekCenter(w, 1))),
+      y: values.concat(ext.map((w) => values[w - 1])),
+      customdata: weeks.map((w) => fc(w - 1)).concat(ext.map((w) => fc(WEEKS + w - 1))),
+      marker: { color: marker.color, size: 0.1 },
+      hovertemplate: `${escapeHtml(markerShortLabel(marker))}: %{y:.${d}f} ${unit} (avg.)%{customdata}<extra></extra>`,
+    },
+  ];
 }
 
 function buildForecastTraces(marker, variable) {
@@ -1251,22 +1265,22 @@ function buildForecastTraces(marker, variable) {
     x: seg.map((p) => p.x), y: seg.map((p) => p.y),
     line: { color: marker.color, width, dash },
   });
-  for (const seg of splitAtYearEnd(s.ext)) traces.push(line(seg, 'dot', 1.5));
-  for (const seg of splitAtYearEnd(s.short)) traces.push(line(seg, 'dash', 2));
+  if (s.ext.length) traces.push(line(s.ext, 'dot', 1.5));
+  if (s.short.length) traces.push(line(s.short, 'dash', 2));
   return traces;
 }
 
-// Month ticks for the whole year; when zoomed in, a tick per week labelled with its first day.
-function xTicks() {
-  const r = xRange || DEFAULT_X_RANGE;
-  if (r[1] - r[0] > 16) return { tickvals: MONTH_TICK_VALUES, ticktext: MONTH_LABELS };
-  const vals = [], text = [];
-  for (let w = Math.max(1, Math.ceil(r[0])); w <= Math.min(WEEKS, Math.floor(r[1])); w++) {
-    const d = new Date(Date.UTC(2001, 0, (w - 1) * 7 + 1));
-    vals.push(w);
-    text.push(`${d.getUTCDate()} ${MONTH_LABELS[d.getUTCMonth()]}`);
+// Selected-week markers (this year and, if shown, its repeat after New Year) and the New Year divider.
+function chartShapes() {
+  const newYear = `${REF_YEAR + 1}-01-01`;
+  const shapes = [{
+    type: 'line', x0: newYear, x1: newYear, yref: 'paper', y0: 0, y1: 1, layer: 'below',
+    line: { color: '#bbb', width: 1 },
+  }];
+  for (const x of [weekCenter(selectedWeek)].concat(selectedWeek <= EXT_WEEKS ? [weekCenter(selectedWeek, 1)] : [])) {
+    shapes.push({ type: 'line', x0: x, x1: x, yref: 'paper', y0: 0, y1: 1, line: { color: '#888', width: 1, dash: 'dot' } });
   }
-  return { tickvals: vals, ticktext: text };
+  return shapes;
 }
 
 function chartLayout(spec) {
@@ -1274,20 +1288,27 @@ function chartLayout(spec) {
     margin: { l: 50, r: 10, t: 10, b: 30 },
     dragmode: 'zoom', // drag across a chart to zoom the weeks; y stays fixed
     xaxis: {
-      tickmode: 'array',
-      ...xTicks(),
+      type: 'date',
       range: (xRange || DEFAULT_X_RANGE).slice(),
       fixedrange: false,
+      // Month names for the year view, day + month when zoomed in.
+      tickformatstops: [
+        { dtickrange: [null, 'M1'], value: '%-d %b' },
+        { dtickrange: ['M1', null], value: '%b' },
+      ],
+      hoverformat: '~%-d %b',
       tickangle: 0, // keep month names horizontal on narrow screens
       tickfont: { size: window.innerWidth < 500 ? 9 : 12 },
     },
     yaxis: { title: spec.yTitle, fixedrange: true },
     hovermode: 'x unified',
+    hoverdistance: -1, // always the nearest week, also when zoomed in far
     hoverlabel: { font: { size: window.innerWidth < 500 ? 11 : 12 } },
     showlegend: false,
-    shapes: [{
-      type: 'line', x0: selectedWeek, x1: selectedWeek, yref: 'paper', y0: 0, y1: 1,
-      line: { color: '#888', width: 1, dash: 'dot' },
+    shapes: chartShapes(),
+    annotations: [{
+      x: `${REF_YEAR + 1}-01-01`, xanchor: 'left', yref: 'paper', y: 1, yanchor: 'top',
+      text: String(REF_YEAR + 1), showarrow: false, font: { size: 10, color: '#999' },
     }],
   };
 }
@@ -1302,11 +1323,8 @@ function setXRange(range, sourceId) {
   document.getElementById('reset-zoom').hidden = !range;
   document.getElementById('zoom-hint').hidden = !!range;
   syncingZoom = true;
-  const ticks = xTicks();
-  Promise.all(CHART_SPECS.map((s) => Plotly.relayout(s.id, Object.assign(
-    { 'xaxis.tickvals': ticks.tickvals, 'xaxis.ticktext': ticks.ticktext },
-    s.id === sourceId ? {} : { 'xaxis.range': (range || DEFAULT_X_RANGE).slice() },
-  ))))
+  Promise.all(CHART_SPECS.filter((s) => s.id !== sourceId)
+    .map((s) => Plotly.relayout(s.id, { 'xaxis.range': (range || DEFAULT_X_RANGE).slice() })))
     .finally(() => { syncingZoom = false; });
 }
 
@@ -1323,21 +1341,26 @@ function initCharts() {
     const el = document.getElementById(spec.id);
     // Clicking a chart picks that week for the map overlay.
     el.on('plotly_click', (ev) => {
-      if (ev.points && ev.points.length) setWeek(Math.round(ev.points[0].x));
+      if (ev.points && ev.points.length) setWeek(weekOfDate(ev.points[0].x));
     });
     el.on('plotly_relayout', (ev) => onChartRelayout(spec.id, ev));
     el.addEventListener('dblclick', () => setXRange(null, null));
   }
   document.getElementById('reset-zoom').addEventListener('click', () => setXRange(null, null));
+  // Zoom to the forecast period: from a week ago to 6 weeks ahead.
+  document.getElementById('zoom-forecast').addEventListener('click', () => {
+    const now = new Date();
+    const day = (offset) => isoDate(now.getFullYear(), now.getMonth(), now.getDate() + offset);
+    setXRange([day(-7), day(44)], null);
+  });
 }
 
 function renderAllCharts() {
   const readyMarkers = markers.filter((m) => m.status === 'ready');
   document.getElementById('forecast-note').hidden = !(showForecast && readyMarkers.some((m) => m.forecast && m.forecast.status === 'ready'));
-  const xs = Array.from({ length: WEEKS }, (_, i) => i + 1);
-
   for (const spec of CHART_SPECS) {
-    const traces = readyMarkers.map((m) => buildTrace(m, xs, m.weeklyStats[spec.variable], spec.variable));
+    const traces = [];
+    for (const m of readyMarkers) traces.push(...buildTraces(m, m.weeklyStats[spec.variable], spec.variable));
     for (const m of readyMarkers) traces.push(...buildForecastTraces(m, spec.variable));
     Plotly.react(spec.id, traces, chartLayout(spec), PLOTLY_CONFIG);
   }
@@ -1354,7 +1377,7 @@ function setWeek(week) {
   weekInput.value = String(selectedWeek);
   weekLabelEl.textContent = weekLabel(selectedWeek) + (selectedWeek === currentWeek() ? ' (this week)' : '');
   renderOverlay();
-  for (const spec of CHART_SPECS) Plotly.relayout(spec.id, { shapes: chartLayout(spec).shapes });
+  for (const spec of CHART_SPECS) Plotly.relayout(spec.id, { shapes: chartShapes() });
 }
 
 weekInput.addEventListener('input', () => setWeek(parseInt(weekInput.value, 10)));

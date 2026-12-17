@@ -123,6 +123,7 @@ header h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px 10px;
   font-size: 11px;
   color: var(--text-muted);
@@ -133,11 +134,11 @@ header h1 {
   display: none;
 }
 
-#zoom-hint,
-#reset-zoom {
-  margin-left: auto;
+#forecast-note {
+  margin-right: auto; /* pushes the zoom hint and buttons to the right */
 }
 
+#zoom-forecast,
 #reset-zoom {
   padding: 2px 8px;
   font-size: 11px;
