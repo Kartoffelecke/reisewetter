@@ -1,5 +1,5 @@
-"""Pack weekly025.npz into the single gzipped file the app downloads once."""
-import numpy as np, json, struct, gzip, sys, os, hashlib
+"""Pack weekly025.npz into the gzipped file the app downloads once. Run tools/manifest.py afterwards."""
+import numpy as np, json, struct, gzip, sys, os
 src, outdir = sys.argv[1], sys.argv[2]
 d = np.load(src)
 lat, lon, lsm = d['lat'], d['lon'], d['lsm']
@@ -41,7 +41,4 @@ blob = b'RWC1' + struct.pack('<I', len(hb)) + hb + bits + b''.join(blocks)
 gz = gzip.compress(blob, 9, mtime=0)
 os.makedirs(outdir, exist_ok=True)
 open(os.path.join(outdir, 'climate-v1.bin.gz'), 'wb').write(gz)
-manifest = {'file': 'climate-v1.bin.gz', 'version': 1, 'bytes': len(gz), 'raw_bytes': len(blob),
-            'sha256': hashlib.sha256(gz).hexdigest(), 'period': hdr['period']}
-json.dump(manifest, open(os.path.join(outdir, 'climate-manifest.json'), 'w'), indent=2)
 print(f'land cells {nland}, raw {len(blob)/1e6:.1f} MB, gzip {len(gz)/1e6:.1f} MB')

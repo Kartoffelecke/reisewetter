@@ -1,8 +1,20 @@
 {
+  "version": 2,
+  "files": {
+    "climate": {
+      "file": "climate-v1.bin.gz",
+      "label": "ERA5 climate 1990-2019, 0.25 deg",
+      "bytes": 14923458,
+      "sha256": "4d8cf6cb3ec358762f470c9ae13dfefdc16cd395de14f4d891f03d5316439ba4"
+    },
+    "places": {
+      "file": "places-v1.tsv.gz",
+      "label": "GeoNames places with population >= 1000",
+      "bytes": 1884803,
+      "sha256": "a8bcc8a972b0575e0d08b9ef220c133b7ee5152fc440eca6365ec9437772d28a"
+    }
+  },
   "file": "climate-v1.bin.gz",
-  "version": 1,
   "bytes": 14923458,
-  "raw_bytes": 80025500,
-  "sha256": "4d8cf6cb3ec358762f470c9ae13dfefdc16cd395de14f4d891f03d5316439ba4",
-  "period": "1990-2019"
+  "sha256": "4d8cf6cb3ec358762f470c9ae13dfefdc16cd395de14f4d891f03d5316439ba4"
 }

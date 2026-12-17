@@ -25,35 +25,39 @@ body {
   color: var(--text);
 }
 
+button {
+  font: inherit;
+}
+
+/* ---- Header: title row, controls row, marker chips ---- */
+
 header {
   flex: 0 0 auto;
   display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 8px 16px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 16px 8px;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
 
 header h1 {
   margin: 0;
-  font-size: 17px;
-  white-space: nowrap;
+  font-size: 16px;
 }
 
 #controls {
-  flex: 1 1 auto;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 20px;
-  min-width: 0;
+  align-items: flex-start;
+  gap: 16px;
 }
 
 .control-group {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
+  padding-top: 2px;
 }
 
 .control-group label {
@@ -71,21 +75,46 @@ header h1 {
   background: var(--panel);
 }
 
+.week-group {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 #week-input {
-  width: 160px;
+  width: 100%;
+  margin: 4px 0 2px;
 }
 
 #week-label {
   font-size: 13px;
+  text-align: center;
   white-space: nowrap;
-  min-width: 150px;
+}
+
+#current-week-btn {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 13px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  cursor: pointer;
+}
+
+#current-week-btn:hover {
+  background: #ecece8;
 }
 
 #marker-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-left: auto;
+}
+
+#marker-legend[hidden] {
+  display: none;
 }
 
 .legend-item {
@@ -131,6 +160,16 @@ header h1 {
   opacity: 1;
   transform: scale(1);
 }
+
+/* Touch screens have no hover: always show the remove button there. */
+@media (hover: none) {
+  .legend-remove {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* ---- Main area ---- */
 
 #main {
   flex: 1 1 auto;
@@ -180,10 +219,55 @@ header h1 {
   width: 100%;
 }
 
+/* ---- Footer ---- */
+
+footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 16px;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--panel);
+  border-top: 1px solid var(--border);
+}
+
+.footer-credits {
+  margin-left: auto;
+}
+
+#hard-reload-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* ---- Mobile ---- */
+
 @media (max-width: 800px) {
   html, body {
     overflow: auto;
     height: auto;
+  }
+  header {
+    padding: 6px 10px 8px;
+  }
+  #controls {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .week-group {
+    order: 3;
+    flex: 1 1 100%;
+  }
+  #current-week-btn {
+    margin-left: auto;
   }
   #main {
     flex-direction: column;
@@ -200,14 +284,16 @@ header h1 {
   }
   .chart-card {
     flex: none;
-    min-height: 260px;
+    min-height: 175px;
   }
-  #marker-legend {
+  .footer-credits {
     margin-left: 0;
+    flex-basis: 100%;
   }
 }
 
-/* Leaflet marker pins */
+/* ---- Leaflet marker pins ---- */
+
 .marker-pin {
   width: 20px;
   height: 20px;
@@ -217,7 +303,7 @@ header h1 {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
 
-.marker-pin.status-loading {
+.marker-pin.status-waiting {
   border-style: dashed;
   animation: pulse 1s infinite ease-in-out;
 }
@@ -231,20 +317,30 @@ header h1 {
   50% { opacity: 0.4; }
 }
 
-/* Popup content */
+/* ---- Popup ---- */
+
 .popup-content {
   font-size: 13px;
   min-width: 160px;
 }
 
-.popup-coords {
+.popup-title {
   font-weight: 600;
+}
+
+.popup-coords {
+  color: var(--text-muted);
+  font-size: 12px;
   margin-bottom: 4px;
 }
 
 .popup-status {
   color: var(--text-muted);
   margin-bottom: 6px;
+}
+
+.popup-status:empty {
+  display: none;
 }
 
 .popup-status.error {
@@ -265,7 +361,8 @@ header h1 {
   background: #a82929;
 }
 
-/* Climate data download box (top right of the map) */
+/* ---- Data download box (top right of the map) ---- */
+
 .data-control {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -318,19 +415,32 @@ header h1 {
   background: var(--accent);
 }
 
-/* Overlay colour legend (bottom left of the map) */
+/* ---- Overlay legend (bottom left of the map, click to change colours) ---- */
+
 .overlay-legend {
   background: rgba(255, 255, 255, 0.92);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 6px 8px;
+  padding: 5px 8px;
   font-size: 11px;
-  width: 240px;
+  width: 220px;
+  cursor: pointer;
+}
+
+.overlay-legend:hover {
+  border-color: var(--accent);
 }
 
 .overlay-legend-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
   font-weight: 600;
-  margin-bottom: 4px;
+  margin-bottom: 3px;
+}
+
+.overlay-legend-edit {
+  color: var(--accent);
 }
 
 .overlay-legend-bar {
@@ -344,6 +454,154 @@ header h1 {
   color: var(--text-muted);
 }
 
-.overlay-legend-hover {
-  margin-top: 2px;
+.overlay-legend-hover:empty {
+  display: none;
+}
+
+@media (max-width: 800px) {
+  .overlay-legend {
+    width: 180px;
+  }
+}
+
+/* ---- Colour dialog ---- */
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.dialog-backdrop[hidden] {
+  display: none;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 360px;
+  max-height: 100%;
+  overflow: auto;
+  background: var(--panel);
+  border-radius: 10px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.25);
+  padding: 12px 14px;
+  font-size: 13px;
+}
+
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.dialog-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.dialog-close {
+  border: none;
+  background: none;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+
+.dialog-section-label {
+  margin: 12px 0 6px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+#palette-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.palette-option,
+.range-preset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.palette-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  text-align: left;
+}
+
+.palette-option.selected,
+.range-preset.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.palette-swatch {
+  display: block;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.reverse-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.range-inputs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.range-inputs input {
+  width: 70px;
+  padding: 3px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+#range-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.range-preset {
+  padding: 4px 8px;
+}
+
+.dialog-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 14px;
+}
+
+.dialog-foot button {
+  padding: 5px 12px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.dialog-foot .dialog-done {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
 }

@@ -1,6 +1,6 @@
 # Reisewetter
 
-An interactive, client-side travel weather comparison map. Click anywhere on the world map to drop a marker; the app plots weekly average max/min temperature, rain days and rainfall for that location so you can compare multiple destinations side by side. A colour overlay shows any of these values worldwide for a selected week.
+An interactive, client-side travel weather comparison map. Click anywhere on the world map to drop a marker; the app plots weekly average max/min temperature, rain days and rainfall for that location so you can compare multiple destinations side by side. Markers are labelled with the nearest city or town. A colour overlay shows any of these values worldwide for a selected week. Click its legend to choose the colour scale and range.
 
 Live demo: https://kartoffelecke.github.io/reisewetter/
 
@@ -9,7 +9,12 @@ Live demo: https://kartoffelecke.github.io/reisewetter/
 - Pure static HTML/CSS/JS — no backend, no build step, no dependencies to install.
 - Map: [Leaflet](https://leafletjs.com/) + OpenStreetMap tiles.
 - Charts: [Plotly.js](https://plotly.com/javascript/).
-- Climate data: ERA5 1990–2019 climatology at 0.25° (Copernicus C3S, via Google Research's WeatherBench2), reduced to weekly values and shipped as one 15 MB file in `data/`. Each browser downloads it once and keeps it in IndexedDB; after that, no network requests are needed for the data. See [`data/README.md`](data/README.md) for the format, limitations and how to rebuild it.
+- Climate data: ERA5 1990–2019 climatology at 0.25° (Copernicus C3S, via Google Research's WeatherBench2), reduced to weekly values and shipped as one 15 MB file in `data/`, plus a 1.9 MB list of place names from GeoNames. Each browser downloads it once and keeps it in IndexedDB; after that, no network requests are needed for the data. See [`data/README.md`](data/README.md) for the format, limitations and how to rebuild it.
+
+## Releasing
+
+Bump the version in `index.html`: the `app-version` meta tag and the `?v=` on `app.js` and `style.css`. Otherwise browsers
+can keep the old files for up to 10 minutes. The footer shows the version and has a "Reload latest version" button.
 
 ## Running locally
 

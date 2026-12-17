@@ -3,6 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!-- Bump the version here and in the ?v= of app.js and style.css on every release,
+     so browsers fetch the new files instead of their cached copies. -->
+<meta name="app-version" content="2.1.0">
 <title>Reisewetter — Travel Weather Comparison</title>
 
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -11,7 +14,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2.1.0">
 </head>
 <body>
 
@@ -28,13 +31,13 @@
         <option value="">No overlay</option>
       </select>
     </div>
-    <div class="control-group">
-      <label for="week-input">Week</label>
-      <input type="range" id="week-input" min="1" max="52" step="1" value="1">
-      <span id="week-label"></span>
+    <div class="week-group">
+      <input type="range" id="week-input" min="1" max="52" step="1" value="1" aria-label="Week of the year">
+      <div id="week-label"></div>
     </div>
-    <div id="marker-legend"></div>
+    <button type="button" id="current-week-btn">This week</button>
   </div>
+  <div id="marker-legend"></div>
 </header>
 
 <div id="main">
@@ -60,6 +63,36 @@
   </div>
 </div>
 
-<script src="app.js"></script>
+<footer>
+  <span id="version-label"></span>
+  <span id="data-label"></span>
+  <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0)</span>
+  <button type="button" id="hard-reload-btn" title="Fetch the newest version of the app, bypassing the browser cache">Reload latest version</button>
+</footer>
+
+<div id="palette-dialog" class="dialog-backdrop" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="palette-dialog-title">
+    <div class="dialog-head">
+      <h3 id="palette-dialog-title">Colours</h3>
+      <button type="button" class="dialog-close" aria-label="Close">×</button>
+    </div>
+    <div class="dialog-section-label">Colour scale</div>
+    <div id="palette-options"></div>
+    <label class="reverse-toggle"><input type="checkbox" id="palette-reverse"> Reverse colours</label>
+    <div class="dialog-section-label">Range</div>
+    <div class="range-inputs">
+      <label>From <input type="number" id="range-min" step="any"></label>
+      <label>to <input type="number" id="range-max" step="any"></label>
+      <span id="range-unit"></span>
+    </div>
+    <div id="range-presets"></div>
+    <div class="dialog-foot">
+      <button type="button" id="palette-reset">Reset to default</button>
+      <button type="button" class="dialog-done">Done</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js?v=2.1.0"></script>
 </body>
 </html>

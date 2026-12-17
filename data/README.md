@@ -1,9 +1,32 @@
-# Climate data
+# App data
 
-`climate-v1.bin.gz` (15 MB, 80 MB unpacked) holds everything the app shows: the charts and the map overlay.
-The browser downloads it once when the user clicks "Download climate data" and keeps it in IndexedDB.
-`climate-manifest.json` gives its size, version and SHA-256. The app reads the manifest on each visit and offers
-an update when the hash differs from the stored copy.
+The browser downloads these files once, when the user clicks "Download climate data", and keeps them in IndexedDB:
+
+| File | Size | Content |
+|---|---|---|
+| `climate-v1.bin.gz` | 15 MB (80 MB unpacked) | weekly climate values for the charts and the map overlay |
+| `places-v1.tsv.gz` | 1.9 MB | place names, used to label markers |
+
+`climate-manifest.json` lists each file with its size and SHA-256, under `files.<key>`. The key is also the
+IndexedDB key. On each visit the app reads the manifest and offers to download any file that is missing, or whose
+hash differs from the stored copy. The top-level `file`, `bytes` and `sha256` fields are for app versions before
+2.1. Regenerate the manifest with `python3 tools/manifest.py data` after changing a file.
+
+## Place names
+
+`places-v1.tsv.gz` is a gzipped TSV, sorted by population (largest first), with one place per line:
+`name`, ISO country code, latitude, longitude, population. It holds 117,589 places with a population of at least 1000,
+from [GeoNames](https://www.geonames.org/) (CC BY 4.0) via the `all-the-cities` npm package. Districts of cities
+(`PPLX`) and historical or abandoned places are left out.
+
+The app picks the place that best balances size and distance: within 30 km it maximises `log10(population) - km / 8`.
+Otherwise it uses the nearest place within 150 km. Above 12 km it says "near …". The country name comes from
+the browser (`Intl.DisplayNames`).
+
+Rebuild it with `npm install all-the-cities@3.1.0`, then
+`node tools/places/export.js ./node_modules/all-the-cities data/places-v1.tsv.gz`.
+
+# Climate data
 
 ## Content
 
@@ -52,9 +75,10 @@ Cell centres: `lat = lat_first + row * lat_step` (`lat_step` is negative), `lon 
 ```
 pip install numpy numcodecs
 python3 tools/climate-data/reduce.py weekly025.npz           # streams ~18 GB from Google Cloud, about 1 minute
-python3 tools/climate-data/pack.py weekly025.npz data        # writes climate-v1.bin.gz and climate-manifest.json
+python3 tools/climate-data/pack.py weekly025.npz data        # writes climate-v1.bin.gz
 python3 tools/climate-data/check.py data/climate-v1.bin.gz   # prints a few cities
+python3 tools/manifest.py data                                # updates sizes and hashes
 ```
 
-When the data changes, bump the version in the file name (`climate-v2.bin.gz`) in `pack.py`,
-so browsers fetch the new file instead of a cached one.
+When the data changes, bump the version in the file name (`climate-v2.bin.gz`) in `pack.py` and
+`tools/manifest.py`, so browsers fetch the new file instead of a cached one.
