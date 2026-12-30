@@ -108,10 +108,14 @@ async function openContext(browser, origin, problems, options) {
   return context;
 }
 
-async function openPage(context, origin, problems) {
-  const page = await context.newPage();
+function watch(page, problems) {
   page.on('pageerror', (err) => problems.push(`Page error: ${err.stack || err}`));
   page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`Console error: ${msg.text()} ${msg.location().url || ''}`); });
+}
+
+async function openPage(context, origin, problems) {
+  const page = await context.newPage();
+  watch(page, problems);
   await page.goto(origin + '/');
   return page;
 }
@@ -227,8 +231,13 @@ async function main() {
       await page.waitForFunction(() => !map.hasLayer(fineLayer) && map.hasLayer(overlayLayer));
     });
     await step('the app fits a phone screen', async () => {
+      const desktop = page;
+      page = await context.newPage();
+      openPages[0] = page;
+      watch(page, problems);
       await page.setViewportSize({ width: 390, height: 844 });
-      await page.reload();
+      await page.goto(origin + '/');
+      await desktop.close();
       await dataStored(page);
       await page.waitForFunction(() => map.getSize().x > 0 && map.getSize().x <= 390);
       await clickMap(page, 48, 10); // southern Germany, in view at the start position
