@@ -8,16 +8,19 @@ This file covers how the code is organised, how to release and test, and past de
 - [`README.md`](README.md): what the app does, feature by feature.
 - [`data/README.md`](data/README.md): data sources, binary formats, accuracy, how to rebuild the data.
 - [`tools/validation/README.md`](tools/validation/README.md): comparison with weather stations.
+- [`tools/checks/README.md`](tools/checks/README.md): the automatic release checks and how to run them.
 
 ## Architecture
 
-- Static HTML/CSS/JS on GitHub Pages. No backend, build step, package.json, linter or automated tests.
+- Static HTML/CSS/JS on GitHub Pages. No backend, build step, package.json or linter.
 - Leaflet 1.9.4 (unpkg) and Plotly 2.35.2 (cdn.plot.ly) load from their CDNs as globals `L` and `Plotly`. A version
-  change must be made in both `index.html` and `LIB_FILES` in `sw.js`. Leaflet also has integrity hashes.
+  change must be made in `index.html`, `LIB_FILES` in `sw.js` and `.github/workflows/checks.yml`. Leaflet also has
+  integrity hashes.
 - `app.js` is one classic script (no modules): state is in top-level variables, functions call each other directly.
 - Climate data is downloaded once from `data/` when the user clicks the button, checked against the manifest's
   SHA-256 and kept in IndexedDB. Forecasts, pin altitudes and map/terrain tiles are fetched live.
-- Every push to `main` deploys the whole repository (`.github/workflows/deploy-pages.yml`), including this file.
+- Every push to `main` deploys the whole repository (`.github/workflows/deploy-pages.yml`), including this file,
+  but only if the checks in `.github/workflows/checks.yml` pass. They also run on pull requests.
   Build and deploy are separate jobs on purpose: as one job, the deploy step did not find its artifact.
 
 ## Code map
@@ -49,6 +52,7 @@ Other files:
 - `manifest.webmanifest`, `icons/`: for adding the app to a home screen.
 - `tools/climate-data/`: `reduce.py`, `correct.py`, `pack.py`, `check.py` build and check the climate files.
 - `tools/manifest.py`, `tools/places/export.js`: data manifest and place names.
+- `tools/checks/`: `versions.js` and `browser.js`, the automatic release checks.
 - `tools/validation/`: station comparison, and the fit behind the temperature correction.
 
 User settings are in localStorage under `reisewetter.*` keys.
@@ -71,24 +75,29 @@ User settings are in localStorage under `reisewetter.*` keys.
 ## Release checklist
 
 1. Bump the version in **four places**: in `index.html` the `app-version` meta tag, `style.css?v=` and `app.js?v=`;
-   in `sw.js` `VERSION`. Check with `grep -n "2\.8\.0" index.html sw.js` (use the old version: no hits may remain).
+   in `sw.js` `VERSION`. Check with `node tools/checks/versions.js`.
 2. Update the READMEs if behaviour or data changed, and the credits if a source was added.
 3. Test (below), then commit with the version in the subject, e.g. `Offline mode, … (v2.8.0)`.
-4. Get the change onto `main` (see Working rules). The push starts the deploy.
+4. Get the change onto `main` (see Working rules). The push starts the checks, then the deploy.
 5. Check that the "Deploy to GitHub Pages" run succeeded and that the live page's `app-version` is the new one.
 
 Changes that don't affect the app, such as this file, need no version bump.
 
 ## Testing
 
+- `node tools/checks/browser.js` walks through the main features in Chromium with stand-ins for all external services
+  (setup in its README). Run it before pushing: if it fails on GitHub, nothing is deployed. When a change alters what
+  the app does, update the check in the same commit; a new external service needs a stand-in there.
+- GitHub tests a pull request merged with the current `main`, so merge `main` before looking into a failure.
 - Run `python3 -m http.server 8000` in the repo root and open http://localhost:8000. Opening the file directly
   does not work, because the app fetches its data.
-- For browser tests use Playwright. Cloud environments may block `unpkg.com`, `cdn.plot.ly` and
+- For other browser tests use Playwright. Cloud environments may block `unpkg.com`, `cdn.plot.ly` and
   `tile.openstreetmap.org`. Then get `leaflet@1.9.4` and `plotly.js-dist-min@2.35.2` with `npm pack`, outside the
   repo, and serve those files with `context.route()`, including an `access-control-allow-origin: *` header.
 - Mock Open-Meteo too, because shared cloud addresses can hit its rate limit (HTTP 429).
 - Use `serviceWorkers: 'block'`, except when testing offline use.
-- Worth repeating before a release:
+- Worth repeating before a release. `browser.js` covers most of it, but not the case without a reference, or the
+  arrival of a new version:
   - data download, then a reload without a new download prompt;
   - pins, their colours and the reference after a reload, also with no reference set;
   - two markers with reference mode on and off, for map and charts;
