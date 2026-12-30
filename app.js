@@ -150,7 +150,10 @@ Object.assign(OVERLAYS, {
 });
 const COLOR_SETTINGS_KEY = 'reisewetter.colors.v1';
 const RELATIVE_KEY = 'reisewetter.relative.v1';
-const OVERLAY_OPACITY = 0.65;
+const OVERLAY_OPACITY_KEY = 'reisewetter.overlayOpacity';
+let overlayOpacity = (() => {
+  try { const v = parseFloat(localStorage.getItem(OVERLAY_OPACITY_KEY)); return v >= 0.2 && v <= 1 ? v : 0.65; } catch (err) { return 0.65; }
+})();
 const MERCATOR_MAX_LAT = 85.0511287798;
 
 // ---- STATE ----
@@ -208,11 +211,13 @@ const BASEMAP_KEY = 'reisewetter.basemap';
 const BASEMAPS = {
   Streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18,
+    className: 'basemap',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
   }),
   // Contour lines and hill shading, to see altitude.
   Terrain: L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
     maxZoom: 17,
+    className: 'basemap',
     attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM'
       + ' | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
   }),
@@ -225,6 +230,20 @@ const BASEMAPS = {
   map.on('baselayerchange', (e) => {
     try { localStorage.setItem(BASEMAP_KEY, e.name); } catch (err) { /* ignore */ }
   });
+})();
+
+// On narrow screens the map credits take one shortened line (so they don't cover the colour legend);
+// a tap shows them in full, a tap on the map shortens them again.
+(() => {
+  const el = map.attributionControl.getContainer();
+  el.addEventListener('click', (e) => {
+    if (window.innerWidth <= 800 && !el.classList.contains('expanded')) {
+      e.preventDefault();
+      e.stopPropagation();
+      el.classList.add('expanded');
+    }
+  }, true);
+  map.on('click movestart', () => el.classList.remove('expanded'));
 })();
 
 function buildIcon(marker) {
@@ -1236,10 +1255,22 @@ function buildMercatorRowMap(height) {
 
 function renderOverlay() {
   updateOverlayLegend();
+  // Grey base map under a colour overlay, so its own greens and browns don't shift the colours.
+  map.getContainer().classList.toggle('overlay-on', !!(climate && overlayVariable));
   if (!climate || !overlayVariable) {
     if (overlayLayer && map.hasLayer(overlayLayer)) map.removeLayer(overlayLayer);
+    if (map.hasLayer(fineLayer)) map.removeLayer(fineLayer);
     return;
   }
+  if (map.getZoom() >= FINE_MIN_ZOOM) {
+    // Zoomed in: terrain-resolution tiles instead of the 28 km cells.
+    if (overlayLayer && map.hasLayer(overlayLayer)) map.removeLayer(overlayLayer);
+    fineState = null;
+    if (map.hasLayer(fineLayer)) redrawFineTiles();
+    else fineLayer.addTo(map);
+    return;
+  }
+  if (map.hasLayer(fineLayer)) map.removeLayer(fineLayer);
   const W = climate.nlon, H = climate.nlon; // full Mercator world is square
   if (!overlayCanvas) {
     overlayCanvas = document.createElement('canvas');
@@ -1269,9 +1300,195 @@ function renderOverlay() {
       [-MERCATOR_MAX_LAT, h.lon_first - h.lon_step / 2],
       [MERCATOR_MAX_LAT, h.lon_first + (W - 0.5) * h.lon_step],
     ];
-    overlayLayer = new CanvasOverlay(overlayCanvas, bounds, { opacity: OVERLAY_OPACITY, className: 'climate-overlay' });
+    overlayLayer = new CanvasOverlay(overlayCanvas, bounds, { opacity: overlayOpacity, className: 'climate-overlay' });
   }
   if (!map.hasLayer(overlayLayer)) overlayLayer.addTo(map);
+}
+
+// ---- DETAILED OVERLAY (zoomed in) ----
+// From zoom FINE_MIN_ZOOM the map is drawn in 256 px tiles at terrain resolution: each pixel blends the
+// four nearest climate cells (bilinear) and, for temperatures, is shifted from the cells' mean height to
+// the ground height of the pixel (LAPSE_RATE), like the markers. The same heights give a soft hill shading.
+// Heights: Mapzen/Tilezen terrain tiles on AWS Open Data (Terrarium PNG: h = R*256 + G + B/256 - 32768).
+const FINE_MIN_ZOOM = 6;
+const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
+const TERRAIN_MAX_ZOOM = 15;
+const SEA_BELOW_M = -10; // pixels lower than this are sea (keeps polders, drops shallow sea)
+const terrainTiles = new Map(); // 'z/x/y' -> Promise<Float32Array(65536)>
+const terrainReady = new Map(); // 'z/x/y' -> Float32Array, once loaded (for the cursor readout)
+
+function loadTerrainTile(z, x, y) {
+  const key = `${z}/${x}/${y}`;
+  if (terrainTiles.has(key)) return terrainTiles.get(key);
+  const promise = new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 256;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, 256, 256).data;
+      const h = new Float32Array(65536);
+      for (let i = 0; i < 65536; i++) h[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
+      terrainReady.set(key, h);
+      resolve(h);
+    };
+    img.onerror = () => reject(new Error('terrain tile failed'));
+    img.src = `${TERRAIN_URL}${key}.png`;
+  });
+  terrainTiles.set(key, promise);
+  promise.catch(() => terrainTiles.delete(key));
+  if (terrainTiles.size > 400) { // forget the oldest tiles
+    const oldest = terrainTiles.keys().next().value;
+    terrainTiles.delete(oldest);
+    terrainReady.delete(oldest);
+  }
+  return promise;
+}
+
+// Heights for a map tile (z may be above the terrain tiles' maximum: then a parent tile is enlarged).
+function terrainFor(coords) {
+  const f = 2 ** Math.max(0, coords.z - TERRAIN_MAX_ZOOM);
+  const z = coords.z - Math.log2(f);
+  return loadTerrainTile(z, Math.floor(coords.x / f), Math.floor(coords.y / f)).then((h) => {
+    if (f === 1) return h;
+    const out = new Float32Array(65536), ox = (coords.x % f) * 256 / f, oy = (coords.y % f) * 256 / f;
+    for (let j = 0; j < 256; j++) {
+      for (let i = 0; i < 256; i++) out[j * 256 + i] = h[Math.floor(oy + j / f) * 256 + Math.floor(ox + i / f)];
+    }
+    return out;
+  });
+}
+
+// Everything the fine tiles need for the current map variable and week, rebuilt when that changes.
+let fineState = null;
+function getFineState() {
+  if (fineState) return fineState;
+  const mode = overlayMode(), s = settingsFor(mode.key), spec = OVERLAYS[mode.key];
+  const n = climate.nland, codes = climate.codes[overlayVariable], dec = DECODERS[overlayVariable];
+  const off = (selectedWeek - 1) * n;
+  const values = new Float32Array(n);
+  for (let i = 0; i < n; i++) values[i] = dec(codes[off + i]) - mode.refValue;
+  const f = spec.sqrt ? (x) => Math.sqrt(Math.max(0, x)) : (x) => x;
+  const lo = f(s.min), hi = f(s.max);
+  const lut = new Uint8Array(1024 * 3);
+  for (let k = 0; k < 1024; k++) lut.set(paletteColor(s.palette, s.reverse, k / 1023), k * 3);
+  return (fineState = {
+    values, lut, lo, hi, sqrt: !!spec.sqrt,
+    lapse: overlayVariable === 'tmax' || overlayVariable === 'tmin',
+    useHeights: !!(heights && heights.length === n),
+  });
+}
+
+// Blended value and cell height at a point: { v, h } or null over open sea.
+function cellBlend(lat, lon, st) {
+  const hd = climate.header, nlon = climate.nlon;
+  const fr = (lat - hd.lat_first) / hd.lat_step, fc = (lon - hd.lon_first) / hd.lon_step;
+  const r0 = Math.floor(fr), c0 = Math.floor(fc), wr = fr - r0, wc = fc - c0;
+  let sw = 0, sv = 0, sh = 0;
+  for (let dr = 0; dr < 2; dr++) {
+    const r = r0 + dr;
+    if (r < 0 || r >= climate.nlat) continue;
+    for (let dc = 0; dc < 2; dc++) {
+      const idx = climate.cellIndex[r * nlon + ((((c0 + dc) % nlon) + nlon) % nlon)];
+      if (idx < 0) continue;
+      const w = (dr ? wr : 1 - wr) * (dc ? wc : 1 - wc) + 1e-6;
+      sw += w; sv += w * st.values[idx];
+      if (st.useHeights) sh += w * heights[idx];
+    }
+  }
+  return sw ? { v: sv / sw, h: sh / sw } : null;
+}
+
+function drawFineTile(canvas, coords, elev) {
+  if (!climate || !overlayVariable) return;
+  const st = getFineState();
+  const ctx = canvas.getContext('2d');
+  const img = ctx.createImageData(256, 256), px = img.data;
+  const n = 256 * 2 ** coords.z;
+  const mPerPx = 40075016.686 / n;
+  // Shading: sun from the north-west, 45 deg; relief exaggerated when zoomed out.
+  const exag = coords.z < 11 ? 2 ** ((11 - coords.z) * 0.5) : 1;
+  const SQ = Math.SQRT1_2;
+  for (let j = 0; j < 256; j++) {
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (coords.y * 256 + j + 0.5)) / n))) * 180) / Math.PI;
+    const dist = mPerPx * Math.cos((lat * Math.PI) / 180);
+    for (let i = 0; i < 256; i++) {
+      const k = j * 256 + i, o = k * 4;
+      const hp = elev ? elev[k] : 0;
+      if (elev && hp < SEA_BELOW_M) continue;
+      const lon = ((coords.x * 256 + i + 0.5) / n) * 360 - 180;
+      const b = cellBlend(lat, lon, st);
+      if (!b) continue;
+      let v = b.v;
+      if (st.lapse && elev && st.useHeights) v += LAPSE_RATE * (b.h - Math.max(0, hp));
+      const tv = st.sqrt ? Math.sqrt(Math.max(0, v)) : v;
+      const t = st.hi === st.lo ? 0 : Math.max(0, Math.min(1, (tv - st.lo) / (st.hi - st.lo)));
+      const c = Math.round(t * 1023) * 3;
+      let shade = 1;
+      if (elev) {
+        const hx = elev[j * 256 + Math.min(255, i + 1)] - elev[j * 256 + Math.max(0, i - 1)];
+        const hy = elev[Math.min(255, j + 1) * 256 + i] - elev[Math.max(0, j - 1) * 256 + i];
+        const dx = (hx * exag) / (2 * dist), dy = (hy * exag) / (2 * dist);
+        // Surface normal (-dx, -dy, 1) with x east and y south; light from the north-west, 45 deg up.
+        // Flat ground gives lambert = cos 45 deg, scaled to shade 1 so flat areas keep the legend colour.
+        const lambert = (0.5 * dx + 0.5 * dy + SQ) / Math.sqrt(1 + dx * dx + dy * dy);
+        shade = 1 + 0.6 * (Math.max(0, Math.min(1, lambert)) - SQ);
+      }
+      px[o] = st.lut[c] * shade; px[o + 1] = st.lut[c + 1] * shade; px[o + 2] = st.lut[c + 2] * shade; px[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+const fineTiles = new Set();
+const FineLayer = L.GridLayer.extend({
+  createTile(coords, done) {
+    const canvas = L.DomUtil.create('canvas', 'fine-tile');
+    canvas.width = canvas.height = 256;
+    canvas._coords = coords;
+    fineTiles.add(canvas);
+    terrainFor(coords)
+      .then((elev) => { canvas._elev = elev; })
+      .catch(() => { canvas._elev = null; }) // no heights: plain blended colours
+      .then(() => { drawFineTile(canvas, coords, canvas._elev); done(null, canvas); });
+    return canvas;
+  },
+});
+const fineLayer = new FineLayer({
+  opacity: overlayOpacity, className: 'climate-overlay', updateWhenZooming: false, keepBuffer: 1,
+  zIndex: 50, // above the base maps (the layer switch numbers those 1, 2, ...)
+  attribution: 'Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>',
+});
+fineLayer.on('tileunload', (e) => fineTiles.delete(e.tile));
+
+function redrawFineTiles() {
+  for (const canvas of fineTiles) {
+    if (canvas._elev !== undefined) drawFineTile(canvas, canvas._coords, canvas._elev);
+  }
+}
+
+map.on('zoomend', () => {
+  const fine = map.getZoom() >= FINE_MIN_ZOOM;
+  if (fine !== map.hasLayer(fineLayer)) renderOverlay();
+});
+
+// Value under the cursor on the detailed map: { v, h } (h = ground height) or null if not loaded.
+function fineValueAt(latlng) {
+  if (!map.hasLayer(fineLayer)) return null;
+  const z = Math.min(map.getZoom(), TERRAIN_MAX_ZOOM);
+  const p = map.project(latlng, z);
+  const n = 256 * 2 ** z;
+  const x = ((Math.floor(p.x) % n) + n) % n, y = Math.floor(p.y);
+  const elev = terrainReady.get(`${z}/${Math.floor(x / 256)}/${Math.floor(y / 256)}`);
+  if (!elev || y < 0 || y >= n) return null;
+  const hp = elev[(y % 256) * 256 + (x % 256)];
+  if (hp < SEA_BELOW_M) return { sea: true };
+  const st = getFineState();
+  const b = cellBlend(latlng.lat, ((((latlng.lng + 180) % 360) + 360) % 360) - 180, st);
+  if (!b) return { sea: true };
+  return { v: b.v + (st.lapse && st.useHeights ? LAPSE_RATE * (b.h - Math.max(0, hp)) : 0), h: hp };
 }
 
 // ---- OVERLAY LEGEND (click to change colours) ----
@@ -1282,12 +1499,27 @@ const LegendControl = L.Control.extend({
     const el = L.DomUtil.create('div', 'overlay-legend');
     el.title = 'Change colours and range';
     L.DomEvent.disableClickPropagation(el);
-    L.DomEvent.on(el, 'click', (e) => { L.DomEvent.stopPropagation(e); openPaletteDialog(); });
+    L.DomEvent.disableScrollPropagation(el);
+    L.DomEvent.on(el, 'click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      if (!e.target.closest('.overlay-legend-opacity')) openPaletteDialog();
+    });
+    L.DomEvent.on(el, 'input', (e) => {
+      if (!e.target.closest('.overlay-legend-opacity')) return;
+      setOverlayOpacity(parseFloat(e.target.value));
+    });
     this._el = el;
     return el;
   },
 });
 const legendControl = new LegendControl().addTo(map);
+
+function setOverlayOpacity(v) {
+  overlayOpacity = v;
+  if (overlayLayer) overlayLayer.setOpacity(v);
+  fineLayer.setOpacity(v);
+  try { localStorage.setItem(OVERLAY_OPACITY_KEY, String(v)); } catch (err) { /* ignore */ }
+}
 
 function updateOverlayLegend() {
   const el = legendControl._el;
@@ -1304,6 +1536,8 @@ function updateOverlayLegend() {
   el.innerHTML = `<div class="overlay-legend-title"><span>${title}</span><span class="overlay-legend-edit">✎</span></div>`
     + `<div class="overlay-legend-bar" style="background:${paletteGradient(s.palette, s.reverse)}"></div>`
     + `<div class="overlay-legend-scale">${ticks.map((t) => `<span>${t}</span>`).join('')}</div>`
+    + `<label class="overlay-legend-opacity" title="How strongly the colours cover the map">Opacity`
+    + `<input type="range" min="0.2" max="1" step="0.05" value="${overlayOpacity}" aria-label="Overlay opacity"></label>`
     + '<div class="overlay-legend-hover"></div>';
 }
 
@@ -1314,6 +1548,15 @@ map.on('mousemove', (e) => {
   const { row, col } = cellRowCol(e.latlng.lat, e.latlng.lng);
   const index = climate.cellIndex[row * climate.nlon + col];
   const spec = OVERLAYS[overlayVariable], mode = overlayMode();
+  const fine = fineValueAt(e.latlng);
+  if (fine && fine.sea) { hover.textContent = 'Sea: no data'; return; }
+  if (fine) {
+    // fine.v is already relative to the reference in relative mode
+    const abs = fine.v + mode.refValue;
+    hover.textContent = `Under cursor: ${abs.toFixed(spec.digits)} ${spec.unit}`
+      + (mode.ref ? ` (${formatDelta(fine.v, spec.digits)})` : '') + ` · ${Math.round(Math.max(0, fine.h))} m`;
+    return;
+  }
   if (index < 0) { hover.textContent = 'Sea: no data'; return; }
   const v = DECODERS[overlayVariable](climate.codes[overlayVariable][(selectedWeek - 1) * climate.nland + index]);
   hover.textContent = `Under cursor: ${v.toFixed(spec.digits)} ${spec.unit}`

@@ -776,3 +776,33 @@ footer {
   font-size: 12px;
   margin-bottom: 4px;
 }
+
+/* Grey base map while a colour overlay is shown (the overlay's colours then match the legend). */
+#map.overlay-on .basemap {
+  filter: grayscale(1) contrast(1.1) brightness(1.05);
+}
+
+.overlay-legend-opacity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--text-muted);
+  cursor: default;
+}
+
+.overlay-legend-opacity input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+@media (max-width: 800px) {
+  .leaflet-control-attribution:not(.expanded) {
+    max-width: calc(100vw - 215px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+}

@@ -57,6 +57,10 @@ Weeks use the same bins as the charts: `week = min(51, floor((dayOfYear - 1) / 7
 - Each value is the average over a 28 km cell. The app shifts a marker's temperatures from the cell's mean
   height (`heights-v1.bin.gz`) to the marker's own altitude, by 6.5 °C per km. The altitude comes from
   Open-Meteo's elevation API (Copernicus 90 m terrain model).
+- When zoomed in (level 6 and closer), the map overlay does the same per pixel: it blends the four nearest
+  cells and shifts temperatures to the ground height from the
+  [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) (AWS Open Data,
+  loaded live for the visible area). Pixels lower than −10 m count as sea.
 - Coastal cells mix land and sea, so they read milder than inland: summer highs at coastal stations are
   still about 1 °C too low on average, more where the cell is mostly sea (Cape Town, Honolulu, Wellington).
 - See [`tools/validation/README.md`](../tools/validation/README.md) for the station comparison.
