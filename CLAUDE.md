@@ -27,7 +27,7 @@ This file covers how the code is organised, how to release and test, and past de
 | Section | Main contents |
 |---|---|
 | CONSTANTS, STATE | `CHART_SPECS`, `DECODERS`, `PALETTES`, `OVERLAYS` (`*_rel` = relative to the reference), week helpers; `markers`, `climate`, `heights`, `places`, `selectedWeek`, `referenceId`, `relative` |
-| MAP, POPUP, MARKER LIFECYCLE | `BASEMAPS`, `createMarker`, `setReference`, `loadMarkerData` |
+| MAP, POPUP, MARKER LIFECYCLE | `BASEMAPS`, `createMarker`, `setReference`, `savePins`/`restorePins`, `loadMarkerData` |
 | INDEXEDDB, DOWNLOAD HELPERS | `idbGet`/`idbPut`, `fetchManifest`, `gunzip`, `sha256Hex` |
 | CLIMATE DATA, PLACE NAMES | `parseClimate`, `findCell` (nearest land cell), `nearestPlace` |
 | ALTITUDE | `parseHeights`, `LAPSE_RATE`, `loadElevation`, `applyHeightCorrection` |
@@ -89,6 +89,7 @@ Changes that don't affect the app, such as this file, need no version bump.
 - Use `serviceWorkers: 'block'`, except when testing offline use.
 - Worth repeating before a release:
   - data download, then a reload without a new download prompt;
+  - pins, their colours and the reference after a reload, also with no reference set;
   - two markers with reference mode on and off, for map and charts;
   - zoom below and above level 6;
   - phone width;
