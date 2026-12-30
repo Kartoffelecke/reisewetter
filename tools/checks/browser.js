@@ -230,24 +230,6 @@ async function main() {
       await page.evaluate(() => map.setView([47, 11], 5, { animate: false }));
       await page.waitForFunction(() => !map.hasLayer(fineLayer) && map.hasLayer(overlayLayer));
     });
-    for (const resize of [false, true]) { // TEMPORARY diagnosis
-      const t = await openPage(context, origin, []);
-      await dataStored(t);
-      await t.evaluate(() => { window.old = 1; map.setView([47, 6], 5, { animate: false }); });
-      await clickMap(t, 52.52, 13.4);
-      await placesReady(t, 1);
-      const log = [];
-      t.on('request', (r) => { if (r.isNavigationRequest()) log.push(`request ${r.url()}`); });
-      t.on('requestfailed', (r) => { if (r.isNavigationRequest()) log.push(`failed ${r.failure().errorText}`); });
-      t.on('framenavigated', (f) => log.push(`navigated ${f.url()}`));
-      if (resize) await t.setViewportSize({ width: 390, height: 844 });
-      const res = await t.reload().catch((e) => ({ status: () => e.message }));
-      const at = async () => t.evaluate(() => [!!window.old, markers.length]);
-      const now = await at();
-      await t.waitForTimeout(1500);
-      console.log('DIAG', JSON.stringify({ resize, status: res && res.status(), now, later: await at(), log, version: browser.version() }));
-      await t.close();
-    }
     await step('the app fits a phone screen', async () => {
       const desktop = page;
       page = await context.newPage();
