@@ -232,21 +232,29 @@ header h1 {
 
 #main {
   flex: 1 1 auto;
-  display: flex;
-  flex-direction: row;
+  display: grid;
+  grid-template: "map charts" minmax(0, 1fr) "footer footer" auto / minmax(0, 1fr) minmax(0, 1fr);
   min-height: 0;
   overflow: hidden;
 }
 
 #map {
-  flex: 1 1 50%;
-  height: 100%;
-  min-width: 0;
+  grid-area: map;
+}
+
+/* Only a pane on phones, see "Mobile". */
+#chart-pane,
+#pane-body {
+  display: contents;
+}
+
+#pane-handle {
+  display: none;
 }
 
 #charts {
-  flex: 1 1 50%;
-  min-width: 0;
+  grid-area: charts;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -277,6 +285,7 @@ header h1 {
 }
 
 .chart {
+  touch-action: pan-y; /* see letTouchScroll in app.js */
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
@@ -285,7 +294,7 @@ header h1 {
 /* ---- Footer ---- */
 
 footer {
-  flex: 0 0 auto;
+  grid-area: footer;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -314,9 +323,8 @@ footer {
 /* ---- Mobile ---- */
 
 @media (max-width: 800px) {
-  html, body {
-    overflow: auto;
-    height: auto;
+  body {
+    height: 100dvh; /* without the part behind the browser's own bars */
   }
   header {
     padding: 6px 10px 8px;
@@ -332,25 +340,90 @@ footer {
   #current-week-btn {
     margin-left: auto;
   }
+  /* The page does not scroll, so many pins must not push the map away: two and a half rows, then scroll. */
+  #marker-legend {
+    max-height: 76px;
+    overflow-y: auto;
+  }
   #main {
-    flex-direction: column;
-    height: auto;
+    --handle-height: 44px;
+    display: block;
+    position: relative;
   }
   #map {
-    flex: 0 0 45vh;
-    width: 100%;
-    height: 45vh;
+    height: calc(100% - var(--handle-height));
+    z-index: 0; /* keeps Leaflet's own z-indexes below the pane */
+  }
+  /* The charts and the footer: a pane that is pulled up over the map. app.js sets its height. */
+  #chart-pane {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: var(--handle-height);
+    max-height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+    border-radius: 12px 12px 0 0;
+    box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.15);
+    transition: height 0.2s ease-out;
+  }
+  #chart-pane.dragging {
+    transition: none;
+  }
+  #pane-handle {
+    flex: none;
+    display: block;
+    position: relative;
+    height: var(--handle-height);
+    padding: 12px 0 0;
+    border: none;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #pane-handle::before {
+    content: "";
+    position: absolute;
+    top: 7px;
+    left: 50%;
+    width: 40px;
+    height: 4px;
+    margin-left: -20px;
+    border-radius: 2px;
+    background: #b0b0a8;
+  }
+  #pane-body {
+    display: block;
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  /* Out of reach for the keyboard and screen readers while collapsed. */
+  #chart-pane.collapsed #pane-body {
+    visibility: hidden;
+    transition: visibility 0s 0.2s;
   }
   #charts {
-    flex: none;
     overflow: visible;
   }
   .chart-card {
     flex: none;
-    min-height: 175px;
+    height: 175px;
   }
   .chart-card-large {
-    min-height: 270px;
+    height: 195px;
   }
   .footer-credits {
     margin-left: 0;
@@ -531,10 +604,6 @@ footer {
   color: var(--text-muted);
 }
 
-.overlay-legend-hover:empty {
-  display: none;
-}
-
 @media (max-width: 800px) {
   .overlay-legend {
     width: 180px;
@@ -683,6 +752,37 @@ footer {
   color: #fff;
 }
 
+/* Phones have the opacity slider here, wide screens in the legend. */
+.palette-opacity-section {
+  display: none;
+}
+
+#palette-opacity {
+  width: 100%;
+  margin: 0;
+}
+
+@media (max-width: 800px) {
+  .palette-opacity-section {
+    display: block;
+    margin-top: 12px;
+  }
+  /* While the slider moves only the slider stays, so that the map is visible. */
+  .adjusting,
+  .adjusting .dialog {
+    background: none;
+    box-shadow: none;
+  }
+  .adjusting .dialog > :not(.palette-opacity-section) {
+    visibility: hidden;
+  }
+  .adjusting .palette-opacity-section {
+    background: var(--panel);
+    border-radius: 2px;
+    box-shadow: 0 0 0 8px var(--panel);
+  }
+}
+
 /* ---- Reference place ---- */
 
 .legend-ref {
@@ -785,9 +885,10 @@ footer {
   margin-bottom: 4px;
 }
 
-/* Grey base map while a colour overlay is shown (the overlay's colours then match the legend). */
+/* Pale grey base map while a colour overlay is shown: the overlay's colours then match the legend, and the
+   deep sea is not nearly black. */
 #map.overlay-on .basemap {
-  filter: grayscale(1) contrast(1.1) brightness(1.05);
+  filter: grayscale(1) contrast(0.5) brightness(1.4);
 }
 
 .overlay-legend-opacity {
@@ -806,6 +907,9 @@ footer {
 }
 
 @media (max-width: 800px) {
+  .overlay-legend-opacity {
+    display: none;
+  }
   .leaflet-control-attribution:not(.expanded) {
     max-width: calc(100vw - 215px);
     white-space: nowrap;

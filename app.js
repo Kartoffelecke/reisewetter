@@ -154,9 +154,11 @@ const COLOR_SETTINGS_KEY = 'reisewetter.colors.v1';
 const RELATIVE_KEY = 'reisewetter.relative.v1';
 const PINS_KEY = 'reisewetter.pins.v1';
 const OVERLAY_OPACITY_KEY = 'reisewetter.overlayOpacity';
+const DEFAULT_OPACITY = 0.65;
 let overlayOpacity = (() => {
-  try { const v = parseFloat(localStorage.getItem(OVERLAY_OPACITY_KEY)); return v >= 0.2 && v <= 1 ? v : 0.65; } catch (err) { return 0.65; }
+  try { const v = parseFloat(localStorage.getItem(OVERLAY_OPACITY_KEY)); return v >= 0.2 && v <= 1 ? v : DEFAULT_OPACITY; } catch (err) { return DEFAULT_OPACITY; }
 })();
+const phoneLayout = window.matchMedia('(max-width: 800px)'); // same limit as in style.css
 const MERCATOR_MAX_LAT = 85.0511287798;
 
 // ---- STATE ----
@@ -210,37 +212,20 @@ function escapeHtml(s) {
 // ---- MAP ----
 
 const map = L.map('map').setView([20, 10], 2);
-const BASEMAP_KEY = 'reisewetter.basemap';
-const BASEMAPS = {
-  Streets: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 18,
-    className: 'basemap',
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-  }),
-  // Contour lines and hill shading, to see altitude.
-  Terrain: L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
-    maxZoom: 17,
-    className: 'basemap',
-    attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM'
-      + ' | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
-  }),
-};
-(() => {
-  let name = 'Streets';
-  try { name = BASEMAPS[localStorage.getItem(BASEMAP_KEY)] ? localStorage.getItem(BASEMAP_KEY) : name; } catch (err) { /* ignore */ }
-  BASEMAPS[name].addTo(map);
-  L.control.layers(BASEMAPS, null, { position: 'topleft' }).addTo(map);
-  map.on('baselayerchange', (e) => {
-    try { localStorage.setItem(BASEMAP_KEY, e.name); } catch (err) { /* ignore */ }
-  });
-})();
+// The only base map: contour lines and hill shading, to see altitude.
+L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
+  maxZoom: 17,
+  className: 'basemap',
+  attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM'
+    + ' | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+}).addTo(map);
 
 // On narrow screens the map credits take one shortened line (so they don't cover the colour legend);
 // a tap shows them in full, a tap on the map shortens them again.
 (() => {
   const el = map.attributionControl.getContainer();
   el.addEventListener('click', (e) => {
-    if (window.innerWidth <= 800 && !el.classList.contains('expanded')) {
+    if (phoneLayout.matches && !el.classList.contains('expanded')) {
       e.preventDefault();
       e.stopPropagation();
       el.classList.add('expanded');
@@ -1352,7 +1337,6 @@ const TERRAIN_URL = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
 const TERRAIN_MAX_ZOOM = 15;
 const SEA_BELOW_M = -10; // pixels lower than this are sea (keeps polders, drops shallow sea)
 const terrainTiles = new Map(); // 'z/x/y' -> Promise<Float32Array(65536)>
-const terrainReady = new Map(); // 'z/x/y' -> Float32Array, once loaded (for the cursor readout)
 
 function loadTerrainTile(z, x, y) {
   const key = `${z}/${x}/${y}`;
@@ -1368,7 +1352,6 @@ function loadTerrainTile(z, x, y) {
       const d = ctx.getImageData(0, 0, 256, 256).data;
       const h = new Float32Array(65536);
       for (let i = 0; i < 65536; i++) h[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768;
-      terrainReady.set(key, h);
       resolve(h);
     };
     img.onerror = () => reject(new Error('terrain tile failed'));
@@ -1379,7 +1362,6 @@ function loadTerrainTile(z, x, y) {
   if (terrainTiles.size > 400) { // forget the oldest tiles
     const oldest = terrainTiles.keys().next().value;
     terrainTiles.delete(oldest);
-    terrainReady.delete(oldest);
   }
   return promise;
 }
@@ -1495,7 +1477,7 @@ const FineLayer = L.GridLayer.extend({
 });
 const fineLayer = new FineLayer({
   opacity: overlayOpacity, className: 'climate-overlay', updateWhenZooming: false, keepBuffer: 1,
-  zIndex: 50, // above the base maps (the layer switch numbers those 1, 2, ...)
+  zIndex: 50, // above the base map
   attribution: 'Heights: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a> (USGS, NOAA, Copernicus &amp; <a href="#sources" class="sources-link">others</a>)',
 });
 fineLayer.on('tileunload', (e) => fineTiles.delete(e.tile));
@@ -1510,23 +1492,6 @@ map.on('zoomend', () => {
   const fine = map.getZoom() >= FINE_MIN_ZOOM;
   if (fine !== map.hasLayer(fineLayer)) renderOverlay();
 });
-
-// Value under the cursor on the detailed map: { v, h } (h = ground height) or null if not loaded.
-function fineValueAt(latlng) {
-  if (!map.hasLayer(fineLayer)) return null;
-  const z = Math.min(map.getZoom(), TERRAIN_MAX_ZOOM);
-  const p = map.project(latlng, z);
-  const n = 256 * 2 ** z;
-  const x = ((Math.floor(p.x) % n) + n) % n, y = Math.floor(p.y);
-  const elev = terrainReady.get(`${z}/${Math.floor(x / 256)}/${Math.floor(y / 256)}`);
-  if (!elev || y < 0 || y >= n) return null;
-  const hp = elev[(y % 256) * 256 + (x % 256)];
-  if (hp < SEA_BELOW_M) return { sea: true };
-  const st = getFineState();
-  const b = cellBlend(latlng.lat, ((((latlng.lng + 180) % 360) + 360) % 360) - 180, st);
-  if (!b) return { sea: true };
-  return { v: b.v + (st.lapse && st.useHeights ? LAPSE_RATE * (b.h - Math.max(0, hp)) : 0), h: hp };
-}
 
 // ---- OVERLAY LEGEND (click to change colours) ----
 
@@ -1555,6 +1520,8 @@ function setOverlayOpacity(v) {
   overlayOpacity = v;
   if (overlayLayer) overlayLayer.setOpacity(v);
   fineLayer.setOpacity(v);
+  // One slider in the legend, one in the colour dialog (phones); only one of them is visible.
+  for (const input of document.querySelectorAll('.overlay-legend-opacity input, #palette-opacity')) input.value = v;
   try { localStorage.setItem(OVERLAY_OPACITY_KEY, String(v)); } catch (err) { /* ignore */ }
 }
 
@@ -1574,35 +1541,8 @@ function updateOverlayLegend() {
     + `<div class="overlay-legend-bar" style="background:${paletteGradient(s.palette, s.reverse)}"></div>`
     + `<div class="overlay-legend-scale">${ticks.map((t) => `<span>${t}</span>`).join('')}</div>`
     + `<label class="overlay-legend-opacity" title="How strongly the colours cover the map">Opacity`
-    + `<input type="range" min="0.2" max="1" step="0.05" value="${overlayOpacity}" aria-label="Overlay opacity"></label>`
-    + '<div class="overlay-legend-hover"></div>';
+    + `<input type="range" min="0.2" max="1" step="0.05" value="${overlayOpacity}" aria-label="Overlay opacity"></label>`;
 }
-
-map.on('mousemove', (e) => {
-  if (!climate || !overlayVariable) return;
-  const hover = legendControl._el.querySelector('.overlay-legend-hover');
-  if (!hover) return;
-  const { row, col } = cellRowCol(e.latlng.lat, e.latlng.lng);
-  const index = climate.cellIndex[row * climate.nlon + col];
-  const spec = OVERLAYS[overlayVariable], mode = overlayMode();
-  const fine = fineValueAt(e.latlng);
-  if (fine && fine.sea) { hover.textContent = 'Sea: no data'; return; }
-  if (fine) {
-    // fine.v is already relative to the reference in relative mode
-    const abs = fine.v + mode.refValue;
-    hover.textContent = `Under cursor: ${abs.toFixed(spec.digits)} ${spec.unit}`
-      + (mode.ref ? ` (${formatDelta(fine.v, spec.digits)})` : '') + ` · ${Math.round(Math.max(0, fine.h))} m`;
-    return;
-  }
-  if (index < 0) { hover.textContent = 'Sea: no data'; return; }
-  const v = DECODERS[overlayVariable](climate.codes[overlayVariable][(selectedWeek - 1) * climate.nland + index]);
-  hover.textContent = `Under cursor: ${v.toFixed(spec.digits)} ${spec.unit}`
-    + (mode.ref ? ` (${formatDelta(v - mode.refValue, spec.digits)})` : '');
-});
-map.on('mouseout', () => {
-  const hover = legendControl._el.querySelector('.overlay-legend-hover');
-  if (hover) hover.textContent = '';
-});
 
 const paletteDialog = document.getElementById('palette-dialog');
 
@@ -1626,6 +1566,7 @@ function renderPaletteDialog() {
   document.getElementById('range-min').value = s.min;
   document.getElementById('range-max').value = s.max;
   document.getElementById('range-unit').textContent = spec.unit;
+  document.getElementById('palette-opacity').value = overlayOpacity;
   document.getElementById('range-presets').innerHTML = spec.presets.map((p, i) => {
     const active = p.min === s.min && p.max === s.max;
     return `<button type="button" class="range-preset${active ? ' selected' : ''}" data-preset="${i}">${escapeHtml(p.label)}</button>`;
@@ -1652,9 +1593,19 @@ paletteDialog.addEventListener('click', (e) => {
   }
   if (e.target.closest('#palette-reset')) {
     delete colorSettings[overlayMode().key];
+    if (phoneLayout.matches) setOverlayOpacity(DEFAULT_OPACITY); // on phones the slider is in this dialog
     applyColorChange({});
   }
 });
+// While the opacity slider moves, the rest of the dialog steps aside so that the map is visible.
+const paletteOpacity = document.getElementById('palette-opacity');
+paletteOpacity.addEventListener('input', () => {
+  paletteDialog.classList.add('adjusting');
+  setOverlayOpacity(parseFloat(paletteOpacity.value));
+});
+for (const type of ['change', 'pointerup', 'pointercancel', 'blur']) {
+  paletteOpacity.addEventListener(type, () => paletteDialog.classList.remove('adjusting'));
+}
 document.getElementById('palette-reverse').addEventListener('change', (e) => applyColorChange({ reverse: e.target.checked }));
 for (const id of ['range-min', 'range-max']) {
   document.getElementById(id).addEventListener('change', () => {
@@ -1942,6 +1893,29 @@ function onChartRelayout(sourceId, ev) {
   else if (ev['xaxis.autorange']) setXRange(null, null);
 }
 
+// Plotly takes every touch on a chart, so the pane could not be scrolled there. Hold a touch back until its
+// direction is clear: sideways goes to Plotly (zoom), up or down scrolls (touch-action in style.css), and a
+// tap reaches Plotly as the mouse click that browsers derive from it.
+function letTouchScroll(el) {
+  let held = null;
+  el.addEventListener('touchstart', (e) => {
+    if (!e.isTrusted) return; // the one passed on below
+    e.stopPropagation();
+    held = e.touches.length === 1 ? e : null;
+  }, { capture: true, passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (!held) return;
+    const from = held.changedTouches[0], to = e.changedTouches[0];
+    const dx = Math.abs(to.clientX - from.clientX), dy = Math.abs(to.clientY - from.clientY);
+    if (Math.max(dx, dy) < 6) return;
+    held = null;
+    if (dx <= dy) return;
+    from.target.dispatchEvent(new TouchEvent('touchstart', {
+      bubbles: true, cancelable: true, touches: [from], targetTouches: [from], changedTouches: [from],
+    }));
+  }, { capture: true, passive: true });
+}
+
 function initCharts() {
   for (const spec of CHART_SPECS) {
     Plotly.newPlot(spec.id, [], chartLayout(spec, null), PLOTLY_CONFIG);
@@ -1952,6 +1926,7 @@ function initCharts() {
     });
     el.on('plotly_relayout', (ev) => onChartRelayout(spec.id, ev));
     el.addEventListener('dblclick', () => setXRange(null, null));
+    letTouchScroll(el);
   }
   // Plotly only follows the window's size. The charts also shrink when the header grows with the first pins.
   const resized = new ResizeObserver((entries) => {
@@ -1985,6 +1960,73 @@ function renderAllCharts() {
     Plotly.react(spec.id, traces, chartLayout(spec, ref), PLOTLY_CONFIG);
   }
 }
+
+// ---- CHART PANE (phones) ----
+// On phones the charts are in a pane over the map. Its handle can be dragged or tapped. The pane rests at
+// one of three heights: only the handle, up to the temperature chart, or the whole map area.
+
+const chartPane = document.getElementById('chart-pane');
+const paneHandle = document.getElementById('pane-handle');
+let paneLevel = 0; // 0 = collapsed, 1 = temperature chart, 2 = full height
+let paneDrag = null;
+
+function paneHeights() {
+  const full = document.getElementById('main').clientHeight;
+  const temp = document.querySelector('.chart-card-large');
+  const middle = paneHandle.offsetHeight + temp.offsetTop + temp.offsetHeight + 8;
+  return [paneHandle.offsetHeight, Math.min(middle, full), full];
+}
+
+function setPaneLevel(level) {
+  paneLevel = level;
+  chartPane.classList.toggle('collapsed', level === 0);
+  chartPane.style.height = `${paneHeights()[level]}px`;
+  paneHandle.setAttribute('aria-expanded', String(level > 0));
+}
+
+paneHandle.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || !e.isPrimary) return;
+  paneHandle.setPointerCapture(e.pointerId);
+  paneDrag = { startY: e.clientY, startHeight: chartPane.offsetHeight, moved: false, y: e.clientY, time: e.timeStamp, speed: 0 };
+});
+paneHandle.addEventListener('pointermove', (e) => {
+  const d = paneDrag;
+  if (!d || d.ended || !e.isPrimary) return;
+  if (!d.moved && Math.abs(e.clientY - d.startY) < 6) return; // still a tap
+  d.moved = true;
+  const dt = e.timeStamp - d.time;
+  if (dt > 0) d.speed = (d.y - e.clientY) / dt; // px per ms, up is positive
+  d.y = e.clientY;
+  d.time = e.timeStamp;
+  const [min, , max] = paneHeights();
+  chartPane.classList.add('dragging');
+  chartPane.classList.remove('collapsed');
+  chartPane.style.height = `${Math.max(min, Math.min(max, d.startHeight + d.startY - e.clientY))}px`;
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  paneHandle.addEventListener(type, (e) => {
+    const d = paneDrag;
+    if (!d || d.ended || !e.isPrimary) return;
+    d.ended = true; // kept for the click event that follows
+    chartPane.classList.remove('dragging');
+    if (!d.moved) return;
+    // Rest at the height nearest to where the movement was heading, so a quick flick is enough.
+    const speed = e.timeStamp - d.time < 100 ? d.speed : 0;
+    const target = chartPane.offsetHeight + speed * 200;
+    const distance = paneHeights().map((h) => Math.abs(h - target));
+    setPaneLevel(distance.indexOf(Math.min(...distance)));
+  });
+}
+paneHandle.addEventListener('click', (e) => {
+  if (e.detail > 0 && paneDrag && paneDrag.moved) return; // the end of a drag, not a tap (detail is 0 for keys)
+  setPaneLevel(paneLevel === 0 ? 1 : 0);
+});
+
+// Keep the resting height right when the header, the window or the chart area changes size.
+const paneResized = new ResizeObserver(() => {
+  if (!paneDrag || paneDrag.ended) setPaneLevel(paneLevel);
+});
+for (const id of ['main', 'charts']) paneResized.observe(document.getElementById(id));
 
 // ---- CONTROLS ----
 
@@ -2079,8 +2121,9 @@ updateDataLabel();
 restorePins();
 initData();
 
+// The map area changes with the window and when the header grows with the pins.
 let resizeDebounceTimer = null;
-window.addEventListener('resize', () => {
+new ResizeObserver(() => {
   clearTimeout(resizeDebounceTimer);
   resizeDebounceTimer = setTimeout(() => map.invalidateSize(), 150);
-});
+}).observe(map.getContainer());

@@ -3,11 +3,11 @@
 //   so new releases still arrive at once.
 // - Leaflet and Plotly from their CDNs (fixed versions): stored copy first.
 // - Map and terrain tiles: stored copy first, so areas you looked at still show offline.
-//   Street and terrain map tiles are fetched again after 7 days; at most MAX_TILES are kept.
+//   Map tiles are fetched again after 7 days; at most MAX_TILES are kept.
 // - Climate data is not handled here: the app stores it in IndexedDB itself. Forecasts and
 //   altitude lookups go straight to Open-Meteo.
 // Bump VERSION together with the app version in index.html.
-const VERSION = '2.10.0';
+const VERSION = '2.11.0';
 const SHELL = 'reisewetter-shell-' + VERSION;
 const LIBS = 'reisewetter-libs-v1';
 const TILES = 'reisewetter-tiles-v1';
@@ -18,9 +18,8 @@ const NETWORK_TIMEOUT = 4000;
 const SHELL_FILES = ['./', 'app.js?v=' + VERSION, 'style.css?v=' + VERSION, 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png'];
 const LIB_FILES = ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css', 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js',
-  'https://unpkg.com/leaflet@1.9.4/dist/images/layers.png', 'https://unpkg.com/leaflet@1.9.4/dist/images/layers-2x.png',
   'https://cdn.plot.ly/plotly-2.35.2.min.js'];
-const BASE_TILE_HOSTS = ['tile.openstreetmap.org', 'tile.opentopomap.org'];
+const BASE_TILE_HOST = 'tile.opentopomap.org';
 const TERRAIN_PREFIX = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/';
 
 self.addEventListener('install', (event) => {
@@ -55,7 +54,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(networkFirst(req));
   } else if (LIB_FILES.includes(req.url)) {
     event.respondWith(libFirst(req));
-  } else if (BASE_TILE_HOSTS.includes(url.hostname)) {
+  } else if (url.hostname === BASE_TILE_HOST) {
     event.respondWith(tile(req, TILE_MAX_AGE));
   } else if (req.url.startsWith(TERRAIN_PREFIX)) {
     event.respondWith(tile(req, Infinity)); // terrain heights don't change

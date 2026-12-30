@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Bump the version here, in the ?v= of app.js and style.css, and VERSION in sw.js on every
      release, so browsers fetch the new files instead of their cached copies. -->
-<meta name="app-version" content="2.10.0">
+<meta name="app-version" content="2.11.0">
 <title>Reisewetter — Travel Weather Comparison</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#2563eb">
@@ -18,7 +18,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 
-<link rel="stylesheet" href="style.css?v=2.10.0">
+<link rel="stylesheet" href="style.css?v=2.11.0">
 </head>
 <body>
 
@@ -54,6 +54,10 @@
 <div id="main">
   <div id="map"></div>
 
+  <!-- A pull-up pane on phones; on wide screens its parts are placed directly in #main (see style.css). -->
+  <div id="chart-pane" class="collapsed">
+  <button type="button" id="pane-handle" aria-expanded="false" aria-controls="pane-body">Charts</button>
+  <div id="pane-body">
   <div id="charts">
     <div id="chart-toolbar">
       <span id="forecast-note" hidden>
@@ -78,14 +82,15 @@
       <div id="chart-rainmm" class="chart"></div>
     </div>
   </div>
+  <footer>
+    <span id="version-label"></span>
+    <span id="data-label"></span>
+    <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0) · Forecast &amp; altitude: Open-Meteo (CC BY 4.0) · Heights: Mapzen terrain tiles · <a href="#sources" class="sources-link">All sources</a></span>
+    <button type="button" id="hard-reload-btn" title="Fetch the newest version of the app, bypassing the browser cache">Reload latest version</button>
+  </footer>
+  </div>
+  </div>
 </div>
-
-<footer>
-  <span id="version-label"></span>
-  <span id="data-label"></span>
-  <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0) · Forecast &amp; altitude: Open-Meteo (CC BY 4.0) · Heights: Mapzen terrain tiles · <a href="#sources" class="sources-link">All sources</a></span>
-  <button type="button" id="hard-reload-btn" title="Fetch the newest version of the app, bypassing the browser cache">Reload latest version</button>
-</footer>
 
 <div id="palette-dialog" class="dialog-backdrop" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="palette-dialog-title">
@@ -103,6 +108,10 @@
       <span id="range-unit"></span>
     </div>
     <div id="range-presets"></div>
+    <div class="palette-opacity-section">
+      <label class="dialog-section-label" for="palette-opacity">Opacity</label>
+      <input type="range" id="palette-opacity" min="0.2" max="1" step="0.05">
+    </div>
     <div class="dialog-foot">
       <button type="button" id="palette-reset">Reset to default</button>
       <button type="button" class="dialog-done">Done</button>
@@ -151,6 +160,6 @@
   </div>
 </div>
 
-<script src="app.js?v=2.10.0"></script>
+<script src="app.js?v=2.11.0"></script>
 </body>
 </html>

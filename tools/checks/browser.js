@@ -94,7 +94,7 @@ async function openContext(browser, origin, problems, options) {
       problems.push(err.message);
       return route.abort();
     }
-    if (/(^|\.)tile\.openstreetmap\.org$/.test(hostname) || hostname === 'tile.opentopomap.org') {
+    if (hostname === 'tile.opentopomap.org') {
       return route.fulfill({ headers, contentType: 'image/png', body: BASE_TILE });
     }
     if (url.startsWith('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/')) {
@@ -271,6 +271,60 @@ async function main() {
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       assert(width <= 390, `the page is ${width} px wide`);
       await screenshot(page, 'phone');
+    });
+    await step('on a phone the charts are a pane that is pulled up', async () => {
+      const handle = page.locator('#pane-handle');
+      const settled = (level) => page.waitForFunction((l) => paneLevel === l
+        && Math.abs(chartPane.offsetHeight - paneHeights()[l]) <= 1, level);
+      const dragHandle = async (dy) => {
+        const box = await handle.boundingBox();
+        await page.mouse.move(box.x + box.width / 2, box.y + 20);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2, box.y + 20 + dy, { steps: 5 });
+        await page.mouse.up();
+      };
+      await settled(0);
+      assert(!await page.locator('#chart-temp').isVisible(), 'the charts are visible in the collapsed pane');
+      await handle.click();
+      await settled(1);
+      await screenshot(page, 'phone-pane');
+      await dragHandle(-600);
+      await settled(2);
+      await page.locator('#hard-reload-btn').scrollIntoViewIfNeeded(); // the footer is at the end of the pane
+      await dragHandle(700);
+      await settled(0);
+    });
+    await step('on a phone a chart scrolls up and down and zooms sideways', async () => {
+      await page.locator('#pane-handle').click();
+      await page.locator('#pane-handle').press('Enter'); // closes it again, by keyboard
+      await page.waitForFunction(() => paneLevel === 0);
+      await page.evaluate(() => setPaneLevel(2));
+      await page.waitForFunction(() => Math.abs(chartPane.offsetHeight - paneHeights()[2]) <= 1);
+      const touch = await page.context().newCDPSession(page);
+      const swipe = async (dx, dy) => {
+        await page.locator('#pane-body').evaluate((el) => { el.scrollTop = 0; });
+        const box = await page.locator('#chart-temp').boundingBox();
+        const x = box.x + 130, y = box.y + 110;
+        const send = (type, touchPoints) => touch.send('Input.dispatchTouchEvent', { type, touchPoints });
+        await send('touchStart', [{ x, y }]);
+        for (let i = 1; i <= 10; i++) await send('touchMove', [{ x: x + (dx * i) / 10, y: y + (dy * i) / 10 }]);
+        await send('touchEnd', []);
+      };
+      const week = await page.evaluate(() => selectedWeek);
+      await swipe(3, -90);
+      await page.waitForFunction(() => document.getElementById('pane-body').scrollTop > 30);
+      assert.deepStrictEqual(await page.evaluate(() => [xRange, selectedWeek]), [null, week], 'scrolling changed the charts');
+      await swipe(120, 3);
+      await page.waitForFunction(() => xRange && xRange[0] > DEFAULT_X_RANGE[0] && xRange[1] < DEFAULT_X_RANGE[1]);
+      await page.evaluate(() => { setXRange(null, null); setPaneLevel(0); });
+    });
+    await step('on a phone the opacity slider is in the colour dialog', async () => {
+      await page.waitForFunction(() => chartPane.offsetHeight === paneHeights()[0]);
+      assert(!await page.locator('.overlay-legend-opacity').isVisible(), 'the slider is still in the legend');
+      await page.locator('.overlay-legend').click();
+      await page.locator('#palette-opacity').fill('0.4');
+      assert.strictEqual(await page.evaluate(() => overlayLayer.options.opacity), 0.4);
+      await page.locator('#palette-dialog .dialog-done').click();
     });
     await context.close();
     openPages.length = 0;

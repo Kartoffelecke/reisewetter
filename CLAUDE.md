@@ -30,7 +30,7 @@ This file covers how the code is organised, how to release and test, and past de
 | Section | Main contents |
 |---|---|
 | CONSTANTS, STATE | `CHART_SPECS`, `DECODERS`, `PALETTES`, `OVERLAYS` (`*_rel` = relative to the reference), week helpers; `markers`, `climate`, `heights`, `places`, `selectedWeek`, `referenceId`, `relative` |
-| MAP, POPUP, MARKER LIFECYCLE | `BASEMAPS`, `createMarker`, `setReference`, `savePins`/`restorePins`, `loadMarkerData` |
+| MAP, POPUP, MARKER LIFECYCLE | the base map, `createMarker`, `setReference`, `savePins`/`restorePins`, `loadMarkerData` |
 | INDEXEDDB, DOWNLOAD HELPERS | `idbGet`/`idbPut`, `fetchManifest`, `gunzip`, `sha256Hex` |
 | CLIMATE DATA, PLACE NAMES | `parseClimate`, `findCell` (nearest land cell), `nearestPlace` |
 | ALTITUDE | `parseHeights`, `LAPSE_RATE`, `loadElevation`, `applyHeightCorrection` |
@@ -40,13 +40,14 @@ This file covers how the code is organised, how to release and test, and past de
 | MAP OVERLAY | `renderOverlay`: one world canvas of 28 km cells, below zoom 6 |
 | DETAILED OVERLAY | `drawFineTile`, `cellBlend`: terrain-resolution tiles, from zoom 6 (`FINE_MIN_ZOOM`) |
 | OVERLAY LEGEND, MARKER LEGEND | legend, opacity slider, colour dialog, marker chips, reference bar |
-| CHARTS, SYNCHRONISED ZOOM | `buildTraces`, `buildBandTraces`, `buildForecastTraces`, `chartLayout`, `setXRange` |
+| CHARTS, SYNCHRONISED ZOOM | `buildTraces`, `buildBandTraces`, `buildForecastTraces`, `chartLayout`, `setXRange`, `letTouchScroll` |
+| CHART PANE | `setPaneLevel`: the pull-up pane with the charts and the footer on phones |
 | CONTROLS, FOOTER, DATA SOURCES DIALOG, BOOTSTRAP | week slider, toggles, `hardReload`, sources dialog, start-up |
 
 Other files:
 
 - `index.html`: page skeleton, app version, colour dialog, "All sources" dialog with the credits.
-- `style.css`: sections marked with `/* ---- */`; the mobile layout starts at 800 px and below.
+- `style.css`: sections marked with `/* ---- */`; the mobile layout starts at 800 px and below (`phoneLayout` in `app.js` has the same limit).
 - `sw.js`: service worker for offline use. App files are network first, libraries and tiles stored copy first.
   It does not touch `data/`, forecasts or altitude lookups.
 - `manifest.webmanifest`, `icons/`: for adding the app to a home screen.
@@ -92,7 +93,7 @@ Changes that don't affect the app, such as this file, need no version bump.
 - Run `python3 -m http.server 8000` in the repo root and open http://localhost:8000. Opening the file directly
   does not work, because the app fetches its data.
 - For other browser tests use Playwright. Cloud environments may block `unpkg.com`, `cdn.plot.ly` and
-  `tile.openstreetmap.org`. Then get `leaflet@1.9.4` and `plotly.js-dist-min@2.35.2` with `npm pack`, outside the
+  `tile.opentopomap.org`. Then get `leaflet@1.9.4` and `plotly.js-dist-min@2.35.2` with `npm pack`, outside the
   repo, and serve those files with `context.route()`, including an `access-control-allow-origin: *` header.
 - Mock Open-Meteo too, because shared cloud addresses can hit its rate limit (HTTP 429).
 - Use `serviceWorkers: 'block'`, except when testing offline use.
@@ -115,6 +116,8 @@ Changes that don't affect the app, such as this file, need no version bump.
 - **Temperature chart:** one chart with a low-to-high band for every pin (owner's choice, v2.10.0). Bands overlap with many
   pins; a warning or a limit on pins may come later. Charts of differences show only the averages, because the difference
   of the lows can be above that of the highs.
+- **Base map:** only the terrain map (OpenTopoMap). The street map and the value under the cursor were removed at the
+  owner's request in v2.11.0.
 - **Terrain tiles:** come from the US bucket (`s3.amazonaws.com/elevation-tiles-prod`). The Frankfurt copy
   (`elevation-tiles-prod-eu`) answers 403 to public requests, last checked 2026-12-30.
 - **Open-Meteo:** the free API is for non-commercial use only and needs no key. Ads, paid features or other commercial
