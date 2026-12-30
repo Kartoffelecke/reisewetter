@@ -63,7 +63,7 @@ User settings are in localStorage under `reisewetter.*` keys.
 - These must stay in step:
   - `DECODERS` in `app.js` with `tools/climate-data/pack.py`;
   - the week formula in `app.js`, `reduce.py` and `data/README.md`;
-  - the 0.25 mm rain-day threshold in `app.js` (`RAIN_DAY_MM`) and `reduce.py`;
+  - `RAIN_DAY_MM` in `app.js` with the 0.25 mm threshold that is built into the source data;
   - the cell order of `heights-v1.bin.gz` and `climate-v2.bin.gz`.
 - When data changes, use a new file name (`climate-v3…`) and regenerate the manifest; see `data/README.md`.
 
