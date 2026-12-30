@@ -57,9 +57,6 @@ const DECODERS = {
   rain_mm: (b) => (b / 9) * (b / 9),
   rain_days: (b) => b / 36,
 };
-// Malaria cases per 1,000 people per year; byte 0 = outside the modelled area (see tools/malaria/pack.py).
-const decodeMalaria = (b) => (b === 0 ? 0 : 10 ** (-3 + ((b - 1) * 6) / 254));
-Object.assign(DECODERS, { malaria: decodeMalaria, malaria_pf: decodeMalaria, malaria_pv: decodeMalaria });
 
 // Colour scales, evenly spaced colour stops from low to high.
 const PALETTES = {
@@ -90,10 +87,6 @@ const PALETTES = {
   blues: {
     label: 'Blues',
     colors: ['#f7fbff', '#deebf7', '#c6dbef', '#9ecae1', '#6baed6', '#4292c6', '#2171b5', '#08519c', '#08306b'],
-  },
-  ylorrd: {
-    label: 'Yellow – red',
-    colors: ['#ffffcc', '#ffeda0', '#fed976', '#feb24c', '#fd8d3c', '#fc4e2a', '#e31a1c', '#bd0026', '#800026'],
   },
   // Diverging scales with a neutral middle, for differences to the reference place.
   rdbu: {
@@ -134,20 +127,6 @@ const OVERLAYS = {
     presets: [{ label: '0 to 7', min: 0, max: 7 }, { label: '0 to 3', min: 0, max: 3 }, { label: '2 to 7', min: 2, max: 7 }],
   },
 };
-// Malaria (Malaria Atlas Project): one value per place, not per week; log colour scale.
-const MALARIA_PRESETS = [
-  { label: '0.1 to 300', min: 0.1, max: 300 }, { label: '1 to 300', min: 1, max: 300 }, { label: '0.01 to 100', min: 0.01, max: 100 },
-];
-const malariaSpec = (label) => ({
-  label, unit: 'cases per 1,000 per year', digits: 1, log: true, static: 'malaria',
-  defaults: { palette: 'ylorrd', min: 0.1, max: 300, reverse: false }, presets: MALARIA_PRESETS,
-});
-Object.assign(OVERLAYS, {
-  malaria: malariaSpec('Malaria'),
-  malaria_pf: malariaSpec('Malaria (P. falciparum)'),
-  malaria_pv: malariaSpec('Malaria (P. vivax)'),
-});
-
 // Differences to the reference place: the same variables, with their own diverging colour settings.
 const symmetric = (...widths) => widths.map((w) => ({ label: `±${w}`, min: -w, max: w }));
 const REL_TEMP_PRESETS = symmetric(5, 10, 15, 25);
@@ -181,7 +160,6 @@ let colorIndex = 0;
 let climate = null;          // decoded climate dataset, see parseClimate()
 let places = null;           // decoded place list, see parsePlaces()
 let heights = null;          // ERA5 terrain height (m) per land cell, see parseHeights()
-let malaria = null;          // malaria incidence per land cell, see parseMalaria()
 let selectedWeek = currentWeek();
 let overlayVariable = 'tmax'; // '' = off
 let colorSettings = loadColorSettings();
@@ -267,7 +245,6 @@ function buildPopupContent(marker) {
   const title = L.DomUtil.create('div', 'popup-title', container);
   const coords = L.DomUtil.create('div', 'popup-coords', container);
   const altitude = L.DomUtil.create('div', 'popup-altitude', container);
-  const health = L.DomUtil.create('div', 'popup-health', container);
   const status = L.DomUtil.create('div', 'popup-status', container);
   const forecast = L.DomUtil.create('div', 'popup-forecast', container);
   const buttons = L.DomUtil.create('div', 'popup-buttons', container);
@@ -279,7 +256,7 @@ function buildPopupContent(marker) {
   removeBtn.textContent = '× Remove';
   removeBtn.addEventListener('click', () => removeMarker(marker));
 
-  marker._popupEls = { title, coords, altitude, health, status, forecast, refBtn };
+  marker._popupEls = { title, coords, altitude, status, forecast, refBtn };
   refreshPopupContent(marker);
   return container;
 }
@@ -292,7 +269,6 @@ function refreshPopupContent(marker) {
   els.refBtn.classList.toggle('active', marker.id === referenceId);
   els.coords.textContent = `${marker.lat.toFixed(4)}, ${marker.lon.toFixed(4)}`;
   els.altitude.textContent = altitudeText(marker);
-  els.health.textContent = marker.cell ? malariaText(marker.cell.index) : '';
   els.status.classList.toggle('error', marker.status === 'error');
   if (marker.status === 'waiting') {
     els.status.textContent = 'Waiting for climate data…';
@@ -649,51 +625,6 @@ function parseHeights(buf) {
   return new Int16Array(buf.slice(8));
 }
 
-// 'RWM1', uint32 header length, JSON header, then uint8[nland] per variable (same cell order as climate).
-function parseMalaria(buf) {
-  const dv = new DataView(buf);
-  if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'RWM1') {
-    throw new Error('Unknown malaria data format');
-  }
-  const headerLen = dv.getUint32(4, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, headerLen)));
-  let pos = 8 + headerLen;
-  const codes = {};
-  for (const v of header.variables) {
-    codes[v.name] = new Uint8Array(buf, pos, header.nland);
-    pos += header.nland;
-  }
-  if (pos !== buf.byteLength) throw new Error('Malaria data is corrupt (length)');
-  return { header, codes };
-}
-
-// Codes of a map variable and the offset of the selected week (static layers have one value per cell).
-function overlaySource(variable) {
-  const spec = OVERLAYS[variable];
-  if (spec.static) {
-    const data = spec.static === 'malaria' ? malaria : null;
-    if (!data || !climate || data.header.nland !== climate.nland) return null;
-    return { codes: data.codes[variable], offset: 0 };
-  }
-  return climate ? { codes: climate.codes[variable], offset: (selectedWeek - 1) * climate.nland } : null;
-}
-
-function formatIncidence(v) {
-  if (v >= 10) return String(Math.round(v));
-  if (v >= 0.1) return v.toFixed(1);
-  return v < 0.01 ? '< 0.01' : v.toFixed(2);
-}
-
-// "Malaria 2025: 155 cases per 1,000 per year (mostly P. falciparum)" for a land cell index.
-function malariaText(index) {
-  if (!malaria || !climate || malaria.header.nland !== climate.nland || index == null) return '';
-  const pf = decodeMalaria(malaria.codes.malaria_pf[index]), pv = decodeMalaria(malaria.codes.malaria_pv[index]);
-  const year = malaria.header.year;
-  if (!pf && !pv) return `Malaria ${year}: no transmission in the modelled area`;
-  const kind = pf >= 3 * pv ? 'mostly P. falciparum' : pv >= 3 * pf ? 'mostly P. vivax' : 'P. falciparum and P. vivax';
-  return `Malaria ${year}: ${formatIncidence(pf + pv)} cases per 1,000 per year (${kind})`;
-}
-
 function cellHeight(cell) {
   return heights && climate && heights.length === climate.nland && cell ? heights[cell.index] : null;
 }
@@ -1037,13 +968,12 @@ function forecastStatusText(marker) {
 
 // ---- DATA LOADING ----
 
-const PARSERS = { climate: parseClimate, places: parsePlaces, heights: parseHeights, malaria: parseMalaria };
+const PARSERS = { climate: parseClimate, places: parsePlaces, heights: parseHeights };
 
 function applyDataset(key, data) {
   if (key === 'climate') climate = data;
   if (key === 'places') places = data;
   if (key === 'heights') heights = data;
-  if (key === 'malaria') malaria = data;
 }
 
 function onDataChanged() {
@@ -1138,6 +1068,7 @@ async function downloadFiles(manifest, keys) {
 const storedSha = {};
 
 async function initData() {
+  idbRequest('readwrite', (st) => st.delete('malaria')).catch(() => {}); // stored by v2.6.0, no longer used
   let loadedAny = false;
   for (const key of Object.keys(PARSERS)) {
     let stored = null;
@@ -1199,14 +1130,8 @@ function hexToRgb(hex) {
 }
 
 // Position 0..1 of a value on the variable's scale (clamped to the chosen range).
-function scaleTransform(spec) {
-  if (spec.log) return (x) => Math.log10(Math.max(1e-6, x));
-  if (spec.sqrt) return (x) => Math.sqrt(Math.max(0, x));
-  return (x) => x;
-}
-
 function scalePosition(variable, s, v) {
-  const f = scaleTransform(OVERLAYS[variable]);
+  const f = OVERLAYS[variable].sqrt ? (x) => Math.sqrt(Math.max(0, x)) : (x) => x;
   const lo = f(s.min), hi = f(s.max);
   const t = hi === lo ? 0 : (f(v) - lo) / (hi - lo);
   return Math.max(0, Math.min(1, t));
@@ -1228,10 +1153,6 @@ function paletteGradient(palette, reverse) {
 
 // Inverse of scalePosition, for legend tick labels.
 function valueAtPosition(variable, s, t) {
-  if (OVERLAYS[variable].log) {
-    const lo = Math.log10(Math.max(1e-6, s.min)), hi = Math.log10(Math.max(1e-6, s.max));
-    return 10 ** (lo + t * (hi - lo));
-  }
   if (!OVERLAYS[variable].sqrt) return s.min + t * (s.max - s.min);
   const lo = Math.sqrt(Math.max(0, s.min)), hi = Math.sqrt(Math.max(0, s.max));
   const r = lo + t * (hi - lo);
@@ -1239,7 +1160,7 @@ function valueAtPosition(variable, s, t) {
 }
 
 function formatTick(v, signed) {
-  const r = Math.abs(v) >= 10 ? Math.round(v) : Math.abs(v) >= 0.1 || v === 0 ? Math.round(v * 10) / 10 : Number(v.toPrecision(1));
+  const r = Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
   return (signed && r > 0 ? '+' : '') + String(r).replace('-', '−');
 }
 
@@ -1253,7 +1174,7 @@ function formatDelta(v, digits) {
 // What the map shows right now: { key, base, ref, refValue }. key selects the colour settings
 // ('tmax' or 'tmax_rel'); refValue is the reference place's value in the selected week.
 function overlayMode() {
-  const ref = relative.map && overlayVariable && !OVERLAYS[overlayVariable].static ? readyReference() : null;
+  const ref = relative.map ? readyReference() : null;
   if (!overlayVariable || !ref) return { key: overlayVariable, base: overlayVariable, ref: null, refValue: 0 };
   return {
     key: overlayVariable + '_rel', base: overlayVariable, ref,
@@ -1275,7 +1196,6 @@ function lutFor(key, base, refValue) {
     const rgb = paletteColor(s.palette, s.reverse, scalePosition(key, s, dec(b) - refValue));
     bytes.set([rgb[0], rgb[1], rgb[2], 255], b * 4);
   }
-  if (OVERLAYS[key].static) bytes.fill(0, 0, 4); // 0 = outside the modelled area: leave the map visible
   return (lutCache[id] = new Uint32Array(bytes.buffer)); // platform byte order, matches ImageData's Uint32 view
 }
 
@@ -1316,8 +1236,7 @@ function buildMercatorRowMap(height) {
 
 function renderOverlay() {
   updateOverlayLegend();
-  const source = overlayVariable ? overlaySource(overlayVariable) : null;
-  if (!climate || !source) {
+  if (!climate || !overlayVariable) {
     if (overlayLayer && map.hasLayer(overlayLayer)) map.removeLayer(overlayLayer);
     return;
   }
@@ -1331,7 +1250,8 @@ function renderOverlay() {
   }
   const mode = overlayMode();
   const lut = lutFor(mode.key, mode.base, mode.refValue);
-  const { codes, offset: weekOffset } = source;
+  const codes = climate.codes[overlayVariable];
+  const weekOffset = (selectedWeek - 1) * climate.nland;
   const px = new Uint32Array(overlayImageData.data.buffer);
   const { cellIndex } = climate;
   for (let y = 0; y < H; y++) {
@@ -1371,36 +1291,30 @@ const legendControl = new LegendControl().addTo(map);
 
 function updateOverlayLegend() {
   const el = legendControl._el;
-  if (!climate || !overlayVariable || !overlaySource(overlayVariable)) { el.style.display = 'none'; return; }
+  if (!climate || !overlayVariable) { el.style.display = 'none'; return; }
   const mode = overlayMode(), spec = OVERLAYS[mode.key], s = settingsFor(mode.key);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => formatTick(valueAtPosition(mode.key, s, t), !!mode.ref));
   ticks[0] = (s.min > 0 || mode.ref || overlayVariable.startsWith('t') ? '≤' : '') + ticks[0];
   ticks[4] = '≥' + ticks[4];
   const title = mode.ref
     ? `${spec.label} vs ★ ${escapeHtml(markerShortLabel(mode.ref))} (${mode.refValue.toFixed(spec.digits)} ${spec.unit})`
-    : spec.static === 'malaria' ? `${spec.label} ${malaria.header.year}, ${spec.unit}` : `${spec.label} (${spec.unit})`;
-  const note = spec.static === 'malaria'
-    ? '<div class="overlay-legend-note">Model estimate by the Malaria Atlas Project, not medical advice. Check WHO/CDC travel advice.</div>' : '';
+    : `${spec.label} (${spec.unit})`;
   el.style.display = '';
   el.classList.toggle('relative', !!mode.ref);
   el.innerHTML = `<div class="overlay-legend-title"><span>${title}</span><span class="overlay-legend-edit">✎</span></div>`
     + `<div class="overlay-legend-bar" style="background:${paletteGradient(s.palette, s.reverse)}"></div>`
     + `<div class="overlay-legend-scale">${ticks.map((t) => `<span>${t}</span>`).join('')}</div>`
-    + note + '<div class="overlay-legend-hover"></div>';
+    + '<div class="overlay-legend-hover"></div>';
 }
 
 map.on('mousemove', (e) => {
-  if (!climate || !overlayVariable || !overlaySource(overlayVariable)) return;
+  if (!climate || !overlayVariable) return;
   const hover = legendControl._el.querySelector('.overlay-legend-hover');
   if (!hover) return;
   const { row, col } = cellRowCol(e.latlng.lat, e.latlng.lng);
   const index = climate.cellIndex[row * climate.nlon + col];
   const spec = OVERLAYS[overlayVariable], mode = overlayMode();
   if (index < 0) { hover.textContent = 'Sea: no data'; return; }
-  if (spec.static === 'malaria') {
-    hover.textContent = 'Under cursor: ' + malariaText(index).replace(/^Malaria \d+: /, '');
-    return;
-  }
   const v = DECODERS[overlayVariable](climate.codes[overlayVariable][(selectedWeek - 1) * climate.nland + index]);
   hover.textContent = `Under cursor: ${v.toFixed(spec.digits)} ${spec.unit}`
     + (mode.ref ? ` (${formatDelta(v - mode.refValue, spec.digits)})` : '');

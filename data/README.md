@@ -6,7 +6,6 @@ The browser downloads these files once, when the user clicks "Download climate d
 |---|---|---|
 | `climate-v2.bin.gz` | 15 MB (80 MB unpacked) | weekly climate values for the charts and the map overlay |
 | `heights-v1.bin.gz` | 0.5 MB | mean terrain height of each climate grid cell |
-| `malaria-v1.bin.gz` | 0.1 MB | malaria incidence per climate grid cell |
 | `places-v1.tsv.gz` | 1.9 MB | place names, used to label markers |
 
 `climate-manifest.json` lists each file with its size and SHA-256, under `files.<key>`. The key is also the
@@ -99,21 +98,3 @@ When the data changes, bump the version in the file name (e.g. `climate-v3.bin.g
 
 `heights-v1.bin.gz`: `"RWH1"`, uint32 little-endian `nland`, then `int16[nland]` metres, in the same cell order as
 the climate file. Source: ERA5 surface geopotential (`geopotential_at_surface`) divided by 9.80665.
-
-# Malaria
-
-`malaria-v1.bin.gz` holds three values per land cell: `malaria` (all), `malaria_pf` (*P. falciparum*) and
-`malaria_pv` (*P. vivax*), as clinical cases per 1,000 people per year in 2025.
-
-- Source: [Malaria Atlas Project](https://malariaatlas.org/), release 202608, layers
-  `Malaria__202608_Global_Pf_Incidence_Rate` and `..._Pv_Incidence_Rate`, 2025, 5 km, from the WCS at
-  `data.malariaatlas.org`. Licence CC BY 3.0, as given in the data site's metadata.
-- Each 0.25° cell gets the mean of its modelled 5 km pixels. Cells outside the modelled area are "no transmission".
-  P. falciparum pixels in sparsely populated parts of South America, which MAP masks out, are left out.
-- These are model estimates for the resident population, averaged over 28 km. They are not travel advice: risk for
-  a traveller depends on season, setting and precautions. Check WHO or national travel health advice.
-
-Format: `"RWM1"`, uint32 header length, JSON header, then `uint8[nland]` per variable. Byte 0 is "outside the
-modelled area"; otherwise `v = 10^(-3 + (b - 1) * 6 / 254)`. Rebuild with
-`python3 tools/malaria/pack.py Pf_2025.tif Pv_2025.tif weekly025c.npz data` (needs `tifffile`); the download
-URL is in the script.

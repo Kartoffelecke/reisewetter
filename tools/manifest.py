@@ -5,7 +5,6 @@ DATA = sys.argv[1] if len(sys.argv) > 1 else 'data'
 FILES = {  # key in IndexedDB -> file in data/ (bump the version in the name when the content changes)
     'climate': {'file': 'climate-v2.bin.gz', 'label': 'ERA5 climate 1990-2019, 0.25 deg'},
     'heights': {'file': 'heights-v1.bin.gz', 'label': 'ERA5 terrain height per grid cell'},
-    'malaria': {'file': 'malaria-v1.bin.gz', 'label': 'Malaria Atlas Project incidence 2025'},
     'places': {'file': 'places-v1.tsv.gz', 'label': 'GeoNames places with population >= 1000'},
 }
 files = {}

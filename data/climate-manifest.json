@@ -13,12 +13,6 @@
       "bytes": 539697,
       "sha256": "4bd9c5947eadf1453d99c5f56a7dac0be23bd8fb928b1fb3618f4c135911b068"
     },
-    "malaria": {
-      "file": "malaria-v1.bin.gz",
-      "label": "Malaria Atlas Project incidence 2025",
-      "bytes": 123671,
-      "sha256": "5ee3a4a0fd236f0135661160b94511a67a066cffbbdccc8ad9c3eb3fb99cb599"
-    },
     "places": {
       "file": "places-v1.tsv.gz",
       "label": "GeoNames places with population >= 1000",

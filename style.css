@@ -776,15 +776,3 @@ footer {
   font-size: 12px;
   margin-bottom: 4px;
 }
-
-.popup-health {
-  font-size: 12px;
-  margin-bottom: 4px;
-}
-
-.overlay-legend-note {
-  font-size: 10px;
-  color: var(--text-muted);
-  margin-top: 3px;
-  line-height: 1.3;
-}
