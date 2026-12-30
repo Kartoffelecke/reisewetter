@@ -265,6 +265,10 @@ header h1 {
   padding: 2px 8px;
 }
 
+.chart-card-large {
+  flex-grow: 1.7;
+}
+
 .chart-card h2 {
   flex: 0 0 auto;
   font-size: 12px;
@@ -344,6 +348,9 @@ footer {
   .chart-card {
     flex: none;
     min-height: 175px;
+  }
+  .chart-card-large {
+    min-height: 270px;
   }
   .footer-credits {
     margin-left: 0;
@@ -727,7 +734,8 @@ footer {
   font-size: 11px;
 }
 
-.chart-ref {
+.chart-ref,
+.chart-note {
   font-weight: normal;
   color: var(--text-muted);
 }

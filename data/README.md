@@ -4,7 +4,7 @@ The browser downloads these files once, when the user clicks "Download climate d
 
 | File | Size | Content |
 |---|---|---|
-| `climate-v2.bin.gz` | 15 MB (80 MB unpacked) | weekly climate values for the charts and the map overlay |
+| `climate-v3.bin.gz` | 18 MB (100 MB unpacked) | weekly climate values for the charts and the map overlay |
 | `heights-v1.bin.gz` | 0.5 MB | mean terrain height of each climate grid cell |
 | `places-v1.tsv.gz` | 1.9 MB | place names, used to label markers |
 
@@ -37,6 +37,7 @@ For every land grid cell, 52 weekly values of:
 |---|---|---|
 | `tmax` | average daily maximum temperature, °C | `b * 0.5 - 70` |
 | `tmin` | average daily minimum temperature, °C | `b * 0.5 - 70` |
+| `tmean` | average temperature over the whole day, °C (since v3) | `b * 0.5 - 70` |
 | `rain_mm` | average precipitation per week, mm | `(b / 9)²` |
 | `rain_days` | average number of days per week with ≥ 0.25 mm | `b / 36` |
 
@@ -54,6 +55,9 @@ Weeks use the same bins as the charts: `week = min(51, floor((dayOfYear - 1) / 7
   (2.5 °C in summer) and lows 1.8 °C too high. Since v2 (`climate-v2.bin.gz`) both are corrected with a
   statistical model fitted on those stations (`tools/climate-data/correct.py`); the remaining error at
   stations not used in the fit averages 0.7 °C for highs and 0.8 °C for lows.
+- The daily average (`tmean`) is the mean of the same four times. At 11 stations with hourly data (2010–2018) this was
+  within 0.4 °C of the 24-hour mean, 0.12 °C on average. The middle of the high and the low would be less
+  accurate: 0.4 °C off on average and up to 1.3 °C, mostly too warm. `correct.py` only keeps it between `tmin` and `tmax`.
 - Each value is the average over a 28 km cell. The app shifts a marker's temperatures from the cell's mean
   height (`heights-v1.bin.gz`) to the marker's own altitude, by 6.5 °C per km. The altitude comes from
   Open-Meteo's elevation API (Copernicus 90 m terrain model).
@@ -92,12 +96,12 @@ pip install numpy numcodecs
 python3 tools/climate-data/reduce.py weekly025.npz           # streams ~18 GB from Google Cloud, about 1 minute
 # ERA5 terrain height (geopotential_at_surface / 9.80665 of the era5 zarr above) saved as era5_orog.npy, then:
 python3 tools/climate-data/correct.py weekly025.npz era5_orog.npy weekly025c.npz   # daily max/min correction
-python3 tools/climate-data/pack.py weekly025c.npz data       # writes climate-v2.bin.gz and heights-v1.bin.gz
-python3 tools/climate-data/check.py data/climate-v2.bin.gz   # prints a few cities
+python3 tools/climate-data/pack.py weekly025c.npz data       # writes climate-v3.bin.gz and heights-v1.bin.gz
+python3 tools/climate-data/check.py data/climate-v3.bin.gz   # prints a few cities
 python3 tools/manifest.py data                                # updates sizes and hashes
 ```
 
-When the data changes, bump the version in the file name (e.g. `climate-v3.bin.gz`) in `pack.py` and
+When the data changes, bump the version in the file name (e.g. `climate-v4.bin.gz`) in `pack.py` and
 `tools/manifest.py`, so browsers fetch the new file instead of a cached one.
 
 ## Terrain heights

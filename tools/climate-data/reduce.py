@@ -1,5 +1,5 @@
 """Stream the WeatherBench2 ERA5 1990-2019 6-hourly climatology (0.25 deg) and reduce it to 52 weekly values.
-Output: weekly025.npz with tmax, tmin, rain_mm (per week), rain_days (per week), lsm, lat, lon."""
+Output: weekly025.npz with tmax, tmin, tmean, rain_mm (per week), rain_days (per week), lsm, lat, lon."""
 import numpy as np, numcodecs, urllib.request, sys, time
 from concurrent.futures import ThreadPoolExecutor
 B = 'https://storage.googleapis.com/weatherbench2/datasets/era5-hourly-climatology/1990-2019_6h_1440x721.zarr'
@@ -26,7 +26,7 @@ print('lat', lat[0], lat[-1], 'lon', lon[0], lon[-1], 'land cells', (lsm > 0.01)
 doy = np.arange(1, 367)
 week_of_doy = np.minimum(51, (doy - 1) // 7)
 ndays = np.bincount(week_of_doy, minlength=52).astype(np.float32)
-acc = {k: np.zeros((52, NLAT, NLON), np.float32) for k in ['tmax', 'tmin', 'rain', 'wet']}
+acc = {k: np.zeros((52, NLAT, NLON), np.float32) for k in ['tmax', 'tmin', 'tmean', 'rain', 'wet']}
 
 def chunk(var, k):
     a = get(f'{B}/{var}/0.{k}.0.0', '<f4', (3, 3, NLAT, NLON))
@@ -44,6 +44,7 @@ with ThreadPoolExecutor(8) as ex:
                 if var == '2m_temperature':
                     acc['tmax'][w] += day.max(0) - 273.15
                     acc['tmin'][w] += day.min(0) - 273.15
+                    acc['tmean'][w] += day.mean(0) - 273.15         # mean of the 4 samples: the daily average
                 elif var == 'total_precipitation_24hr':
                     acc['rain'][w] += day.mean(0) * 1000.0          # mm per day
                 else:
@@ -51,6 +52,7 @@ with ThreadPoolExecutor(8) as ex:
             if k % 20 == 0: print(var, k, f'{time.time() - t0:.0f}s', flush=True)
 out = dict(
     tmax=acc['tmax'] / ndays[:, None, None], tmin=acc['tmin'] / ndays[:, None, None],
+    tmean=acc['tmean'] / ndays[:, None, None],
     rain_mm=acc['rain'] / ndays[:, None, None] * 7.0, rain_days=acc['wet'] / ndays[:, None, None] * 7.0,
 )
 for k, v in out.items(): print(k, 'range', float(np.nanmin(v)), float(np.nanmax(v)), 'nan', int(np.isnan(v).sum()))

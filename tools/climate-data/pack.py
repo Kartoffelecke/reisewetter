@@ -1,5 +1,5 @@
 """Pack the corrected weekly grid (correct.py output) into the gzipped files the app downloads once:
-climate-v2.bin.gz and heights-v1.bin.gz. Run tools/manifest.py afterwards."""
+climate-v3.bin.gz and heights-v1.bin.gz. Run tools/manifest.py afterwards."""
 import numpy as np, json, struct, gzip, sys, os
 src, outdir = sys.argv[1], sys.argv[2]
 d = np.load(src)
@@ -13,6 +13,7 @@ nland = int(mask.sum())
 VARS = [  # name, encode(values)->float code, decode formula for the header
     ('tmax', lambda v: (v + 70) * 2, 'v = b * 0.5 - 70', 'degC', 'weekly mean of daily max 2 m temperature (max of 00/06/12/18 UTC, corrected to daily max, see correct.py)'),
     ('tmin', lambda v: (v + 70) * 2, 'v = b * 0.5 - 70', 'degC', 'weekly mean of daily min 2 m temperature (min of 00/06/12/18 UTC, corrected to daily min, see correct.py)'),
+    ('tmean', lambda v: (v + 70) * 2, 'v = b * 0.5 - 70', 'degC', 'weekly mean of daily average 2 m temperature (mean of 00/06/12/18 UTC)'),
     ('rain_mm', lambda v: np.sqrt(np.maximum(v, 0)) * 9, 'v = (b / 9)^2', 'mm/week', 'mean precipitation total per week'),
     ('rain_days', lambda v: v * 36, 'v = b / 36', 'days/week', 'mean number of days per week with >= 0.25 mm precipitation'),
 ]
@@ -23,7 +24,7 @@ for name, enc, *_ in VARS:
     q[1:] = (q[1:].astype(np.int16) - q[:-1]).astype(np.uint8)   # week-to-week deltas (mod 256) compress 2x better
     blocks.append(q.tobytes())
 hdr = {
-    'format': 'reisewetter-climate', 'version': 2,
+    'format': 'reisewetter-climate', 'version': 3,
     'nlat': len(lat), 'nlon': len(lon2), 'lat_first': float(lat[0]), 'lat_step': float(lat[1] - lat[0]),
     'lon_first': float(lon2[0]), 'lon_step': float(lon2[1] - lon2[0]),
     'grid': 'cell centres; lat = lat_first + row*lat_step, lon = lon_first + col*lon_step; rows north->south',
@@ -41,7 +42,7 @@ bits = np.packbits(mask.ravel(), bitorder='little').tobytes()
 blob = b'RWC1' + struct.pack('<I', len(hb)) + hb + bits + b''.join(blocks)
 gz = gzip.compress(blob, 9, mtime=0)
 os.makedirs(outdir, exist_ok=True)
-open(os.path.join(outdir, 'climate-v2.bin.gz'), 'wb').write(gz)
+open(os.path.join(outdir, 'climate-v3.bin.gz'), 'wb').write(gz)
 print(f'land cells {nland}, raw {len(blob)/1e6:.1f} MB, gzip {len(gz)/1e6:.1f} MB')
 
 # Mean terrain height of each land cell (ERA5 surface geopotential / g), same cell order: 'RWH1',

@@ -3,7 +3,7 @@ The app compares each hash with its stored copy and offers to download what is m
 import hashlib, json, os, sys
 DATA = sys.argv[1] if len(sys.argv) > 1 else 'data'
 FILES = {  # key in IndexedDB -> file in data/ (bump the version in the name when the content changes)
-    'climate': {'file': 'climate-v2.bin.gz', 'label': 'ERA5 climate 1990-2019, 0.25 deg'},
+    'climate': {'file': 'climate-v3.bin.gz', 'label': 'ERA5 climate 1990-2019, 0.25 deg'},
     'heights': {'file': 'heights-v1.bin.gz', 'label': 'ERA5 terrain height per grid cell'},
     'places': {'file': 'places-v1.tsv.gz', 'label': 'GeoNames places with population >= 1000'},
 }

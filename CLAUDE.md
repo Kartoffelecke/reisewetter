@@ -1,7 +1,7 @@
 # Reisewetter: overview for agents
 
-Interactive map that compares the travel climate of places: click the map, get weekly max/min temperature, rain and
-rain days, plus a live forecast. Live at https://kartoffelecke.github.io/reisewetter/ (public repo and site).
+Interactive map that compares the travel climate of places: click the map, get weekly temperature (low, average, high),
+rain and rain days, plus a live forecast. Live at https://kartoffelecke.github.io/reisewetter/ (public repo and site).
 
 This file covers how the code is organised, how to release and test, and past decisions. Read these for the rest:
 
@@ -37,7 +37,7 @@ This file covers how the code is organised, how to release and test, and past de
 | MAP OVERLAY | `renderOverlay`: one world canvas of 28 km cells, below zoom 6 |
 | DETAILED OVERLAY | `drawFineTile`, `cellBlend`: terrain-resolution tiles, from zoom 6 (`FINE_MIN_ZOOM`) |
 | OVERLAY LEGEND, MARKER LEGEND | legend, opacity slider, colour dialog, marker chips, reference bar |
-| CHARTS, SYNCHRONISED ZOOM | `buildTraces`, `buildForecastTraces`, `chartLayout`, `setXRange` |
+| CHARTS, SYNCHRONISED ZOOM | `buildTraces`, `buildBandTraces`, `buildForecastTraces`, `chartLayout`, `setXRange` |
 | CONTROLS, FOOTER, DATA SOURCES DIALOG, BOOTSTRAP | week slider, toggles, `hardReload`, sources dialog, start-up |
 
 Other files:
@@ -58,14 +58,15 @@ User settings are in localStorage under `reisewetter.*` keys.
 - Source: ERA5 1990–2019 averages at 0.25° (about 28 km) via WeatherBench2, land cells only, 52 weekly values.
 - **Temperature correction** (in the data file): the source has 4 samples a day and misses the daily peak and
   minimum. `correct.py` adjusts both with a model fitted on weather stations.
+- **Daily average** (`tmean`): the mean of the 4 samples, close enough to the 24-hour mean without a correction.
 - **Height shift** (in the app): temperatures move by 6.5 °C per km from the cell's mean height to the pin's altitude,
   or from zoom 6 to each pixel's ground height. Below-zero altitudes count as 0 m.
 - These must stay in step:
   - `DECODERS` in `app.js` with `tools/climate-data/pack.py`;
   - the week formula in `app.js`, `reduce.py` and `data/README.md`;
   - `RAIN_DAY_MM` in `app.js` with the 0.25 mm threshold that is built into the source data;
-  - the cell order of `heights-v1.bin.gz` and `climate-v2.bin.gz`.
-- When data changes, use a new file name (`climate-v3…`) and regenerate the manifest; see `data/README.md`.
+  - the cell order of `heights-v1.bin.gz` and `climate-v3.bin.gz`.
+- When data changes, use a new file name (`climate-v4…`) and regenerate the manifest; see `data/README.md`.
 
 ## Release checklist
 
@@ -102,6 +103,9 @@ Changes that don't affect the app, such as this file, need no version bump.
   `initData` still deletes the copy that v2.6.0 stored in browsers.
 - **Earlier data source:** NASA POWER was replaced by the stored ERA5 file (#1). ERA5 here has only 30-year averages, so
   there are no year-to-year uncertainty bands.
+- **Temperature chart:** one chart with a low-to-high band for every pin (owner's choice, v2.10.0). Bands overlap with many
+  pins; a warning or a limit on pins may come later. Charts of differences show only the averages, because the difference
+  of the lows can be above that of the highs.
 - **Terrain tiles:** come from the US bucket (`s3.amazonaws.com/elevation-tiles-prod`). The Frankfurt copy
   (`elevation-tiles-prod-eu`) answers 403 to public requests, last checked 2026-12-30.
 - **Open-Meteo:** the free API is for non-commercial use only and needs no key. Ads, paid features or other commercial

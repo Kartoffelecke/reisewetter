@@ -58,6 +58,7 @@ function daily(firstDay, count, members) {
   names.forEach((suffix, m) => {
     out['temperature_2m_max' + suffix] = out.time.map((_, i) => 20 + (i % 5) + m / 10);
     out['temperature_2m_min' + suffix] = out.time.map((_, i) => 10 + (i % 5) + m / 10);
+    out['temperature_2m_mean' + suffix] = out.time.map((_, i) => 14 + (i % 5) + m / 10);
     out['precipitation_sum' + suffix] = out.time.map((_, i) => (i % 3 ? 0 : 2 + m / 10));
   });
   return { daily: out };
@@ -206,21 +207,36 @@ async function main() {
       await clickMap(page, 41.9, 12.5);
       await placesReady(page, 2);
       const names = await page.locator('.legend-item').allInnerTexts();
+      // Every chart fits its card, also after the header grew with the pins.
+      await page.waitForFunction(() => CHART_SPECS.every((c) => {
+        const el = document.getElementById(c.id);
+        return el.querySelector('.main-svg').getBoundingClientRect().height <= el.clientHeight + 1;
+      }));
       assert(/Berlin/.test(names[0]) && /Rome/.test(names[1]), `unexpected names: ${names.join(' | ')}`);
     });
     await step('the reference mode switches for map and charts', async () => {
       const inTitle = page.locator('.chart-ref', { hasText: 'difference to ★ Berlin' });
-      assert.strictEqual(await inTitle.count(), 4, 'the charts are not relative to Berlin');
+      assert.strictEqual(await inTitle.count(), 3, 'the charts are not relative to Berlin');
       const relative = { traces: await chartTraces(page), overlay: await overlaySum(page) };
       await page.locator('#rel-charts').uncheck();
       await page.locator('#rel-map').uncheck();
       assert.strictEqual(await inTitle.count(), 0, 'the charts are still relative');
       const absolute = { traces: await chartTraces(page), overlay: await overlaySum(page) };
       // Climate: 3 lines per place. Forecast: 2 per place, but none for the reference in relative charts.
-      assert.deepStrictEqual(relative.traces, [8, 8, 8, 8], 'lines in the relative charts');
-      assert.deepStrictEqual(absolute.traces, [10, 10, 10, 10], 'lines in the absolute charts');
+      // Absolute temperatures also have a band per place: low and high, for this year and after New Year.
+      assert.deepStrictEqual(relative.traces, [8, 8, 8], 'lines in the relative charts');
+      assert.deepStrictEqual(absolute.traces, [18, 10, 10], 'lines in the absolute charts');
       assert.notStrictEqual(absolute.overlay, relative.overlay, 'the map colours did not change');
       await screenshot(page, 'desktop');
+    });
+    await step('the temperature average lies between low and high, and the tooltip shows all three', async () => {
+      const inOrder = await page.evaluate(() => markers.every((m) => m.weeklyStats.tmean
+        .every((v, w) => m.weeklyStats.tmin[w] <= v && v <= m.weeklyStats.tmax[w])));
+      assert(inOrder, 'an average is outside its band');
+      const tooltip = await page.evaluate(() => document.getElementById('chart-temp').data
+        .find((t) => t.customdata).customdata[weekOfDate(new Date().toISOString())]); // next week: a full forecast week
+      const range = '[\\d.]+ °C \\(low [\\d.]+, high [\\d.]+\\)';
+      assert(new RegExp(`^Berlin: ${range}<br>\\s+forecast ${range}$`).test(tooltip.replace(/ ± [\d.]+/, '')), `unexpected tooltip: ${tooltip}`);
     });
     await step('pins, colours and the reference survive a reload', async () => {
       const pins = () => page.evaluate(() => markers.map((m) => [m.lat.toFixed(6), m.lon.toFixed(6), m.color, m.id === referenceId]));

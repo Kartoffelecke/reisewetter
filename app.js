@@ -15,11 +15,12 @@ const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
 const WEEKS = 52;
 
 const CHART_SPECS = [
-  { id: 'chart-tmax', variable: 'tmax', yTitle: '°C' },
-  { id: 'chart-tmin', variable: 'tmin', yTitle: '°C' },
+  // The average as a line, in a band from the daily low to the daily high.
+  { id: 'chart-temp', variable: 'tmean', band: ['tmin', 'tmax'], yTitle: '°C' },
   { id: 'chart-raindays', variable: 'rain_days', yTitle: 'days' },
   { id: 'chart-rainmm', variable: 'rain_mm', yTitle: 'mm' },
 ];
+const TEMP_VARIABLES = ['tmax', 'tmin', 'tmean'];
 const PLOTLY_CONFIG = { responsive: true, displayModeBar: false, scrollZoom: false, doubleClick: false, showTips: false };
 // The charts use a date axis: the 52 climate weeks sit at their centre days in the current year, and
 // the first EXT_WEEKS weeks repeat after New Year (faded), so a zoom or forecast can run Dec -> Jan.
@@ -54,6 +55,7 @@ const IDB_STORE = 'files';
 const DECODERS = {
   tmax: (b) => b * 0.5 - 70,
   tmin: (b) => b * 0.5 - 70,
+  tmean: (b) => b * 0.5 - 70,
   rain_mm: (b) => (b / 9) * (b / 9),
   rain_days: (b) => b / 36,
 };
@@ -429,7 +431,7 @@ function loadMarkerData(marker) {
       marker.errorMessage = null;
       marker.cell = cell;
       marker.baseStats = {};
-      for (const spec of CHART_SPECS) marker.baseStats[spec.variable] = seriesAt(spec.variable, cell.index);
+      for (const v of Object.keys(DECODERS)) marker.baseStats[v] = seriesAt(v, cell.index);
       applyHeightCorrection(marker);
     }
   }
@@ -553,6 +555,11 @@ function parseClimate(buf) {
 }
 
 function seriesAt(variable, index) {
+  if (variable === 'tmean' && !climate.codes.tmean) {
+    // Data stored before v2.10.0 has no average: use the middle of low and high until it is updated.
+    const lo = seriesAt('tmin', index);
+    return seriesAt('tmax', index).map((hi, w) => (hi + lo[w]) / 2);
+  }
   const a = climate.codes[variable], dec = DECODERS[variable], n = climate.nland;
   return Array.from({ length: WEEKS }, (_, w) => dec(a[w * n + index]));
 }
@@ -713,7 +720,7 @@ function applyHeightCorrection(marker) {
   const alt = marker.altitude && marker.altitude.status === 'ready' ? marker.altitude.m : null;
   marker.heightShift = cellH != null && alt != null ? LAPSE_RATE * (cellH - Math.max(0, alt)) : 0;
   marker.weeklyStats = Object.assign({}, marker.baseStats);
-  for (const v of ['tmax', 'tmin']) marker.weeklyStats[v] = marker.baseStats[v].map((x) => x + marker.heightShift);
+  for (const v of TEMP_VARIABLES) marker.weeklyStats[v] = marker.baseStats[v].map((x) => x + marker.heightShift);
 }
 
 function requestElevation(marker) {
@@ -754,10 +761,11 @@ function altitudeText(marker) {
 const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 const OUTLOOK_URL = 'https://seasonal-api.open-meteo.com/v1/seasonal';
 const FORECAST_TTL_MS = 3 * 3600 * 1000;
-const FORECAST_CACHE_PREFIX = 'reisewetter.forecast.v1.';
+const FORECAST_CACHE_PREFIX = 'reisewetter.forecast.v2.';
+const FORECAST_CACHE_ALL = 'reisewetter.forecast.'; // every version, to clear out expired entries
 const FORECAST_TOGGLE_KEY = 'reisewetter.showForecast';
 const RAIN_DAY_MM = 0.25; // same threshold as the climate data's rain days
-const FORECAST_VARS = { tmax: 'temperature_2m_max', tmin: 'temperature_2m_min', precip: 'precipitation_sum' };
+const FORECAST_VARS = { tmax: 'temperature_2m_max', tmin: 'temperature_2m_min', tmean: 'temperature_2m_mean', precip: 'precipitation_sum' };
 
 let showForecast = (() => {
   try { return localStorage.getItem(FORECAST_TOGGLE_KEY) !== '0'; } catch (err) { return true; }
@@ -782,7 +790,7 @@ function writeForecastCache(key, data) {
     // Drop expired entries first so the cache cannot grow without bound.
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(FORECAST_CACHE_PREFIX)) {
+      if (k && k.startsWith(FORECAST_CACHE_ALL)) {
         try {
           if (Date.now() - JSON.parse(localStorage.getItem(k)).fetched >= FORECAST_TTL_MS) localStorage.removeItem(k);
         } catch (err) { localStorage.removeItem(k); }
@@ -871,7 +879,7 @@ function weeklyRain(precip, i) {
 // { short: [{x, y, date}], ext: [{x, y, lo, hi, date}] }.
 function buildForecastSeries(data) {
   const series = {};
-  for (const v of ['tmax', 'tmin', 'rain_mm', 'rain_days']) series[v] = { short: [], ext: [] };
+  for (const v of [...TEMP_VARIABLES, 'rain_mm', 'rain_days']) series[v] = { short: [], ext: [] };
   const lastShort = { temp: '', rain: '' };
 
   const s = data.short;
@@ -879,8 +887,8 @@ function buildForecastSeries(data) {
     const today = 3; // past_days=3: index 3 is today (location's time zone)
     for (let i = today; i < s.time.length; i++) {
       const x = dateToX(s.time[i]), date = formatDate(s.time[i]);
-      for (const [name, api] of [['tmax', FORECAST_VARS.tmax], ['tmin', FORECAST_VARS.tmin]]) {
-        const y = s[api][i];
+      for (const name of TEMP_VARIABLES) {
+        const y = s[FORECAST_VARS[name]][i];
         if (y != null) { series[name].short.push({ x, y, date }); lastShort.temp = s.time[i]; }
       }
       const r = weeklyRain(s[FORECAST_VARS.precip], i);
@@ -901,7 +909,7 @@ function buildForecastSeries(data) {
     for (let i = 0; i < e.time.length; i++) {
       const x = dateToX(e.time[i]), date = formatDate(e.time[i]);
       if (e.time[i] > lastShort.temp) {
-        for (const name of ['tmax', 'tmin']) {
+        for (const name of TEMP_VARIABLES) {
           const b = band(e[name].map((member) => member[i]));
           if (b) series[name].ext.push(Object.assign({ x, date }, b));
         }
@@ -922,7 +930,7 @@ function buildForecastSeries(data) {
 // Rain is scaled to 7 days; bins with fewer than 3 forecast days are left out.
 function buildWeeklyForecast(data) {
   const s = data.short, e = data.ext;
-  const days = new Map(); // date -> { bin, short: {tmax, tmin, precip}, ext: index into e }
+  const days = new Map(); // date -> { bin, short: {tmax, tmin, tmean, precip}, ext: index into e }
   // Bin index on the chart: 0-51 for this year's weeks, 52.. for the repeated weeks after New Year.
   const binOf = (date) => {
     const offset = Number(date.slice(0, 4)) - REF_YEAR;
@@ -933,8 +941,9 @@ function buildWeeklyForecast(data) {
   if (s) {
     s.time.forEach((date, i) => {
       if (date < today) return;
-      const v = { tmax: s[FORECAST_VARS.tmax][i], tmin: s[FORECAST_VARS.tmin][i], precip: s[FORECAST_VARS.precip][i] };
-      if (v.tmax != null && v.tmin != null && v.precip != null) days.set(date, { bin: binOf(date), short: v });
+      const v = {};
+      for (const [name, api] of Object.entries(FORECAST_VARS)) v[name] = s[api][i];
+      if (Object.values(v).every((x) => x != null)) days.set(date, { bin: binOf(date), short: v });
     });
   }
   if (e) {
@@ -951,7 +960,7 @@ function buildWeeklyForecast(data) {
     if (!bins.has(entry.bin)) bins.set(entry.bin, []);
     bins.get(entry.bin).push(entry);
   }
-  const out = { tmax: [], tmin: [], rain_mm: [], rain_days: [] };
+  const out = { tmax: [], tmin: [], tmean: [], rain_mm: [], rain_days: [] };
   for (const k of Object.keys(out)) out[k] = new Array(WEEKS + EXT_WEEKS).fill(null);
   const median = (vals) => quantile(vals.slice().sort((a, b) => a - b), 0.5);
   const spread = (vals) => {
@@ -963,7 +972,7 @@ function buildWeeklyForecast(data) {
     if (n < 3) continue;
     const allExt = e && entries.every((en) => en.ext != null);
     const dayValue = (en, name) => (en.short ? en.short[name] : median(e[name].map((m) => m[en.ext]).filter((v) => v != null)));
-    for (const name of ['tmax', 'tmin']) {
+    for (const name of TEMP_VARIABLES) {
       const y = entries.reduce((sum, en) => sum + dayValue(en, name), 0) / n;
       const z = allExt ? spread(e[name].map((m) => entries.reduce((sum, en) => sum + m[en.ext], 0) / n)) : null;
       out[name][bin] = { y, z };
@@ -1733,7 +1742,7 @@ for (const [id, key] of [['rel-map', 'map'], ['rel-charts', 'charts']]) {
 
 // Tooltip format per variable: digits and unit.
 const HOVER_FORMAT = {
-  tmax: { d: 1, unit: '°C' }, tmin: { d: 1, unit: '°C' }, rain_mm: { d: 0, unit: 'mm' }, rain_days: { d: 1, unit: 'd' },
+  tmean: { d: 1, unit: '°C' }, rain_mm: { d: 0, unit: 'mm' }, rain_days: { d: 1, unit: 'd' },
 };
 
 // The reference place the charts are relative to, or null for absolute charts. Needs the
@@ -1748,29 +1757,45 @@ function weeklyForecast(marker, variable) {
   return showForecast && f && f.status === 'ready' ? f.weekly[variable] : null;
 }
 
-// The climate line carries the whole tooltip for its marker:
-// "Place: 2.5 °C (avg.) / 4.1 ± 2.3 °C (fc.)", the forecast part only for weeks that have one.
+// Forecast value and spread of a week bin, with ref as the difference to the reference's forecast.
+function forecastAt(marker, variable, bin, ref) {
+  const own = weeklyForecast(marker, variable);
+  const fc = own && own[bin];
+  if (!fc || !ref) return fc || null;
+  const theirs = weeklyForecast(ref, variable);
+  const r = theirs && theirs[bin];
+  // Spread of a difference: the two spreads combined as if independent.
+  return r ? { y: fc.y - r.y, z: fc.z != null && r.z != null ? Math.hypot(fc.z, r.z) : null } : null;
+}
+
+// The climate line carries the whole tooltip for its marker. Rain has one line,
+// "Place: 12 mm (avg.) / 15 ± 9 mm (fc.)"; temperature adds the daily low and high and puts the forecast
+// on a second line. The forecast part is only there for weeks that have one.
 // With a reference (ref), other places show signed differences to it, the reference its own values.
-function buildTraces(marker, variable, ref) {
+function buildTraces(marker, spec, ref) {
+  const { variable, band } = spec;
   const { d, unit } = HOVER_FORMAT[variable];
-  const own = marker.weeklyStats[variable];
   const isRef = !!ref && marker === ref;
-  const delta = !!ref && !isRef;
-  const values = ref ? own.map((v, i) => v - ref.weeklyStats[variable][i]) : own;
-  const fcOwn = weeklyForecast(marker, variable), fcRef = delta ? weeklyForecast(ref, variable) : null;
-  const num = (v) => (delta ? formatDelta(v, d) : v.toFixed(d));
+  const deltaRef = isRef ? null : ref;
+  const values = marker.weeklyStats[variable].map((v, i) => (ref ? v - ref.weeklyStats[variable][i] : v));
+  const climateAt = (v, w) => marker.weeklyStats[v][w] - (deltaRef ? deltaRef.weeklyStats[v][w] : 0);
+  const num = (v) => (deltaRef ? formatDelta(v, d) : v.toFixed(d));
   const name = markerShortLabel(marker) + (isRef ? ' (ref.)' : '');
+  const lowHigh = (at) => {
+    const [lo, hi] = band.map(at);
+    return lo == null || hi == null ? '' : ` (low ${num(lo)}, high ${num(hi)})`;
+  };
   // bin: 0-51 this year, 52.. the repeated weeks after New Year.
   const tooltip = (bin) => {
-    let text = `${name}: ${num(delta ? values[bin % WEEKS] : own[bin % WEEKS])} ${unit} (avg.)`;
-    let fc = fcOwn && fcOwn[bin];
-    if (fc && delta) {
-      const r = fcRef && fcRef[bin];
-      // Spread of a difference: the two spreads combined as if independent.
-      fc = r ? { y: fc.y - r.y, z: fc.z != null && r.z != null ? Math.hypot(fc.z, r.z) : null } : null;
-    }
-    if (fc) text += ` / ${num(fc.y)}${fc.z != null ? ` ± ${fc.z.toFixed(d)}` : ''} ${unit} (fc.)`;
-    return escapeHtml(text);
+    const w = bin % WEEKS;
+    let text = `${name}: ${num(climateAt(variable, w))} ${unit}`;
+    text += band ? lowHigh((v) => climateAt(v, w)) : ' (avg.)';
+    const fc = forecastAt(marker, variable, bin, deltaRef);
+    if (!fc) return escapeHtml(text);
+    const fcText = `${num(fc.y)}${fc.z != null ? ` ± ${fc.z.toFixed(d)}` : ''} ${unit}`;
+    if (!band) return escapeHtml(`${text} / ${fcText} (fc.)`);
+    const fcBand = lowHigh((v) => { const f = forecastAt(marker, v, bin, deltaRef); return f && f.y; });
+    return `${escapeHtml(text)}<br>   ${escapeHtml(`forecast ${fcText}${fcBand}`)}`;
   };
   const weeks = Array.from({ length: WEEKS }, (_, i) => i + 1);
   const ext = weeks.slice(0, EXT_WEEKS);
@@ -1795,6 +1820,24 @@ function buildTraces(marker, variable, ref) {
       marker: { color: marker.color, size: 0.1 },
       hovertemplate: '%{customdata}<extra></extra>',
     },
+  ];
+}
+
+// The band from the daily low to the daily high, for this year and (faded) the repeated weeks after New Year.
+// Only for absolute values: in a chart of differences, the low's difference can be above the high's.
+function buildBandTraces(marker, spec) {
+  const [lo, hi] = spec.band.map((v) => marker.weeklyStats[v]);
+  const rgba = (alpha) => `rgba(${hexToRgb(marker.color).join(',')},${alpha})`;
+  const segment = (x, weeks, fade) => [lo, hi].map((values, i) => Object.assign({
+    type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false,
+    x, y: weeks.map((w) => values[w - 1]),
+    line: { color: rgba(0.55 * fade), width: 1 },
+  }, i ? { fill: 'tonexty', fillcolor: rgba(0.16 * fade) } : {})); // the high fills down to the low
+  const year = Array.from({ length: WEEKS }, (_, i) => i + 1);
+  const ext = year.slice(0, EXT_WEEKS);
+  return [
+    ...segment(year.map((w) => weekCenter(w)), year, 1),
+    ...segment([weekCenter(WEEKS)].concat(ext.map((w) => weekCenter(w, 1))), [WEEKS].concat(ext), 0.45),
   ];
 }
 
@@ -1910,6 +1953,11 @@ function initCharts() {
     el.on('plotly_relayout', (ev) => onChartRelayout(spec.id, ev));
     el.addEventListener('dblclick', () => setXRange(null, null));
   }
+  // Plotly only follows the window's size. The charts also shrink when the header grows with the first pins.
+  const resized = new ResizeObserver((entries) => {
+    for (const { target } of entries) if (target.offsetHeight) Plotly.Plots.resize(target);
+  });
+  for (const spec of CHART_SPECS) resized.observe(document.getElementById(spec.id));
   document.getElementById('reset-zoom').addEventListener('click', () => setXRange(null, null));
   // Zoom to the forecast period: from a week ago to 6 weeks ahead.
   document.getElementById('zoom-forecast').addEventListener('click', () => {
@@ -1926,9 +1974,13 @@ function renderAllCharts() {
   for (const el of document.querySelectorAll('.chart-ref')) {
     el.textContent = ref ? ` · difference to ★ ${markerShortLabel(ref)}` : '';
   }
+  document.getElementById('temp-title').textContent = ref ? 'Average Temperature (°C)' : 'Temperature (°C)';
+  document.getElementById('temp-note').hidden = !!ref;
   for (const spec of CHART_SPECS) {
     const traces = [];
-    for (const m of readyMarkers) traces.push(...buildTraces(m, spec.variable, ref));
+    // All bands first, so that no band covers another place's line.
+    if (spec.band && !ref) for (const m of readyMarkers) traces.push(...buildBandTraces(m, spec));
+    for (const m of readyMarkers) traces.push(...buildTraces(m, spec, ref));
     for (const m of readyMarkers) traces.push(...buildForecastTraces(m, spec.variable, ref));
     Plotly.react(spec.id, traces, chartLayout(spec, ref), PLOTLY_CONFIG);
   }

@@ -8,6 +8,9 @@ average (2.5 K in summer) and tmin 1.8 K too high. The correction below was fitt
 samples are from the usual time of the peak (14:30) or of sunrise in local solar time, noon sun
 height, and the week's anomaly to the annual mean.
 
+The daily average (tmean) needs no correction: at 11 stations the mean of these 4 samples was within
+0.4 K of the 24-hour mean (0.12 K on average). It is only kept between the corrected min and max.
+
 Usage: correct.py weekly025.npz era5_orography.npy out.npz"""
 import sys
 import numpy as np
@@ -47,5 +50,6 @@ for name, c in (('tmax', cmax), ('tmin', cmin)):
     print(f'{name} correction on land: mean {v.mean():+.2f}, 5-95% {np.quantile(v, .05):+.2f} .. {np.quantile(v, .95):+.2f}')
 d['tmax'] = (tmax + cmax).astype(np.float32)
 d['tmin'] = np.minimum(tmin + cmin, d['tmax'] - 0.5).astype(np.float32)
+d['tmean'] = np.clip(d['tmean'], d['tmin'], d['tmax'])
 d['orog'] = np.load(orog_path).astype(np.float32)
 np.savez(out, **d)

@@ -2,10 +2,10 @@
   "version": 2,
   "files": {
     "climate": {
-      "file": "climate-v2.bin.gz",
+      "file": "climate-v3.bin.gz",
       "label": "ERA5 climate 1990-2019, 0.25 deg",
-      "bytes": 15039311,
-      "sha256": "e8dd9c63d9348e99d8f4e6f9944972ecab5baeb45b1fb91b9e109d8cf7484fc3"
+      "bytes": 17972841,
+      "sha256": "7c207db2b4101c1cb0237f5b15ff5784d98fcc660f9ab1be7ec23db3ce1ae18f"
     },
     "heights": {
       "file": "heights-v1.bin.gz",
@@ -20,7 +20,7 @@
       "sha256": "a8bcc8a972b0575e0d08b9ef220c133b7ee5152fc440eca6365ec9437772d28a"
     }
   },
-  "file": "climate-v2.bin.gz",
-  "bytes": 15039311,
-  "sha256": "e8dd9c63d9348e99d8f4e6f9944972ecab5baeb45b1fb91b9e109d8cf7484fc3"
+  "file": "climate-v3.bin.gz",
+  "bytes": 17972841,
+  "sha256": "7c207db2b4101c1cb0237f5b15ff5784d98fcc660f9ab1be7ec23db3ce1ae18f"
 }
