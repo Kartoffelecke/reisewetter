@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..', '..');
 const TIMEOUT = 15000;
-const NOW = new Date('2027-05-12T10:00:00Z'); // fixed, so the result does not depend on the day it runs
+const NOW = new Date('2027-05-12T10:00:00Z'); // every run starts at this moment, so the day does not matter
 const TYPES = {
   '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png',
@@ -80,7 +80,7 @@ function libraryFile(url) {
 async function openContext(browser, origin, problems, options) {
   const context = await browser.newContext(Object.assign({ timezoneId: 'Europe/Berlin', locale: 'en-GB' }, options));
   context.setDefaultTimeout(TIMEOUT);
-  await context.clock.setFixedTime(NOW);
+  await context.clock.setSystemTime(NOW);
   await context.route((url) => url.origin !== origin, (route) => {
     const url = route.request().url();
     const headers = { 'access-control-allow-origin': '*' };
@@ -135,7 +135,16 @@ const chartTraces = (page) => page.evaluate(() => CHART_SPECS.map((s) => documen
 const overlaySum = (page) => page.evaluate(() => (overlayCanvas
   ? overlayCanvas.getContext('2d').getImageData(0, 0, overlayCanvas.width, overlayCanvas.height).data.reduce((a, b) => a + b, 0) : 0));
 
-const dataStored = (page) => page.waitForFunction(() => climate && places && heights);
+// The app writes this footer text last, after it has parsed the data and redrawn everything.
+const dataStored = (page) => page.waitForFunction(() => climate && places && heights
+  && /stored.*places/.test(document.getElementById('data-label').textContent));
+
+// What the page looked like when a step failed, for the log.
+const pageState = (page) => page.evaluate(() => JSON.stringify({
+  window: [innerWidth, innerHeight], pageWidth: document.documentElement.scrollWidth, map: map.getSize(),
+  mapBox: map.getContainer().getBoundingClientRect(), data: document.getElementById('data-label').textContent,
+  markers: markers.map((m) => ({ lat: m.lat, lon: m.lon, status: m.status, error: m.errorMessage, altitude: m.altitude, forecast: m.forecast && m.forecast.status })),
+}));
 
 async function main() {
   const version = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/name="app-version" content="([^"]*)"/)[1];
@@ -152,10 +161,13 @@ async function main() {
       await fn();
       assert.deepStrictEqual(problems, []);
     } catch (err) {
-      for (const [i, page] of openPages.entries()) await screenshot(page, `failed-${i}`).catch(() => {});
+      for (const [i, page] of openPages.entries()) {
+        await screenshot(page, `failed-${i}`).catch(() => {});
+        console.error(await pageState(page).catch((e) => `No page state: ${e.message}`));
+      }
       if (problems.length) console.error(problems.join('\n'));
       if (process.env.GITHUB_ACTIONS) console.error(`::error::Browser check failed: ${name}`);
-      throw new Error(`${name}: ${err.message}`);
+      throw new Error(`${name}: ${err.stack}`);
     }
     console.log(`ok  ${name}`);
   };
@@ -219,7 +231,7 @@ async function main() {
       await page.reload();
       await dataStored(page);
       await page.waitForFunction(() => map.getSize().x > 0 && map.getSize().x <= 390);
-      await clickMap(page, 40, 10); // Sardinia, in view at the start position
+      await clickMap(page, 48, 10); // southern Germany, in view at the start position
       await placesReady(page, 1);
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       assert(width <= 390, `the page is ${width} px wide`);
