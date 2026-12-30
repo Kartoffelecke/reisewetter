@@ -14,10 +14,16 @@
       "sha256": "4bd9c5947eadf1453d99c5f56a7dac0be23bd8fb928b1fb3618f4c135911b068"
     },
     "places": {
-      "file": "places-v1.tsv.gz",
+      "file": "places-v2.tsv.gz",
       "label": "GeoNames places with population >= 1000",
-      "bytes": 1884803,
-      "sha256": "a8bcc8a972b0575e0d08b9ef220c133b7ee5152fc440eca6365ec9437772d28a"
+      "bytes": 2399118,
+      "sha256": "34725279fb34f0cc9033fa201b3ad201ba5dba7fcb95063be24b3c6da932d581"
+    },
+    "areas": {
+      "file": "areas-v1.tsv.gz",
+      "label": "Countries, regions and landforms for the search (Natural Earth)",
+      "bytes": 246611,
+      "sha256": "8ac2093cb89a1ec939fadbd1fa167fe8909ab3892b5ab16dde0512fa9302d99d"
     }
   },
   "file": "climate-v3.bin.gz",

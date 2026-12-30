@@ -1,0 +1,66 @@
+# Holiday regions that Natural Earth does not have or draws differently. Boxes are approximate and were set by hand.
+# kind	name	country code or continent	west	south	east	north	other names (separated by |)
+Island	Santorini	GR	25.33	36.33	25.49	36.48	Thira|Santorin
+Mountains	Dolomites	IT	11.30	46.05	12.55	46.85	Dolomiten|Dolomiti|Dolomites
+Region	Algarve	PT	-9.00	36.95	-7.39	37.45
+Coast	Costa Brava	ES	2.77	41.65	3.33	42.44
+Coast	Costa del Sol	ES	-5.40	36.28	-3.75	36.85
+Coast	Costa Blanca	ES	-0.80	37.83	0.25	38.92
+Coast	Costa de la Luz	ES	-7.42	36.00	-5.60	37.25
+Coast	French Riviera	FR	6.10	43.00	7.55	43.85	Côte d'Azur|Cote d'Azur|Costa Azzurra
+Region	Provence	FR	4.60	43.10	6.60	44.45
+Coast	Amalfi Coast	IT	14.33	40.55	14.75	40.72	Amalfiküste|Costiera Amalfitana
+Coast	Cinque Terre	IT	9.60	44.06	9.80	44.18
+Region	South Tyrol	IT	10.38	46.22	12.48	47.09	Südtirol|Alto Adige
+Lake	Lake Garda	IT	10.52	45.43	10.88	45.89	Gardasee|Lago di Garda
+Lake	Lake Constance	DE	8.85	47.47	9.77	47.82	Bodensee
+Mountains	Black Forest	DE	7.60	47.55	8.60	49.00	Schwarzwald
+Mountains	Bavarian Forest	DE	12.50	48.75	13.80	49.30	Bayerischer Wald
+Mountains	Harz	DE	10.10	51.55	11.40	51.98
+Region	Eifel	DE	6.10	49.95	7.30	50.75
+Region	Allgäu	DE	9.85	47.27	10.85	47.95
+Island	Sylt	DE	8.27	54.73	8.47	55.06
+Island	Rügen	DE	13.10	54.20	13.77	54.69	Rugen
+Island	Usedom	DE	13.73	53.80	14.30	54.18
+Region	Tyrol	AT	10.10	46.65	12.97	47.75	Tirol
+Region	Istria	HR	13.48	44.76	14.25	45.55	Istrien|Istra
+Coast	Dalmatia	HR	14.60	42.40	18.52	44.50	Dalmatien|Dalmacija
+Region	Lapland	FI	20.50	65.80	30.00	70.10	Lappland|Lappi
+Region	Lake District	GB	-3.50	54.20	-2.70	54.75
+Island	Isle of Skye	GB	-6.80	57.02	-5.65	57.72	Skye
+Region	Scottish Highlands	GB	-6.40	56.40	-3.00	58.70	Schottische Highlands|Highlands
+Region	Cappadocia	TR	34.20	38.20	35.30	39.00	Kappadokien|Kapadokya
+Coast	Turkish Riviera	TR	28.00	36.00	32.60	37.20	Türkische Riviera|Türkische Küste
+Peninsula	Halkidiki	GR	22.90	39.88	24.45	40.60	Chalkidiki|Chalcidice
+Island	Djerba	TN	10.70	33.62	11.10	33.92	Dscherba|Jerba
+Region	Plitvice Lakes	HR	15.50	44.78	15.75	44.98	Plitvicer Seen|Plitvička jezera
+Region	North Sea Coast (Germany)	DE	6.60	53.30	9.20	55.05	Nordsee|Nordseeküste
+Region	Baltic Sea Coast (Germany)	DE	9.40	53.85	14.30	54.95	Ostsee|Ostseeküste
+Islands	Caribbean	North America	-85.00	9.90	-59.00	27.30	Karibik|Caraïbes|Caribe|Caraibi
+Region	Scandinavia	Europe	4.50	54.50	31.50	71.30	Skandinavien
+Region	Balkans	Europe	13.40	36.40	29.00	46.60	Balkan
+Island	Ko Samui	TH	99.90	9.40	100.10	9.61	Koh Samui
+Island	Ko Pha-ngan	TH	99.95	9.66	100.09	9.81	Koh Phangan|Ko Phangan
+Island	Ko Tao	TH	99.80	10.05	99.86	10.13	Koh Tao
+Islands	Ko Phi Phi	TH	98.73	7.65	98.82	7.83	Koh Phi Phi|Phi Phi Islands
+Island	Ko Lanta	TH	99.00	7.46	99.13	7.70	Koh Lanta
+Island	Langkawi	MY	99.63	6.24	99.95	6.47
+Island	Boracay	PH	121.90	11.94	121.96	12.00
+Islands	Gili Islands	ID	116.02	-8.37	116.10	-8.33	Gilis|Gili Inseln
+Region	Ha Long Bay	VN	106.90	20.70	107.40	21.00	Halong Bay|Halong-Bucht|Halongbucht
+Coast	Riviera Maya	MX	-87.55	19.90	-86.75	21.05
+Region	Garden Route	ZA	21.70	-34.25	24.90	-33.70	Gartenroute
+Region	Kruger National Park	ZA	30.85	-25.55	32.05	-22.32	Krüger-Nationalpark|Kruger
+Region	Serengeti	TZ	33.85	-3.40	35.35	-1.45	Serengeti National Park
+Region	Masai Mara	KE	34.75	-1.70	35.45	-1.15	Maasai Mara
+Region	Okavango Delta	BW	22.20	-20.20	23.90	-18.70	Okavangodelta
+Region	Yellowstone National Park	US	-111.16	44.13	-109.82	45.11	Yellowstone
+Region	Yosemite National Park	US	-119.89	37.49	-119.20	38.19	Yosemite
+Gorge	Grand Canyon	US	-113.95	35.75	-111.60	36.90	Grand Canyon National Park
+Islands	Florida Keys	US	-82.00	24.45	-80.25	25.35
+Region	Banff National Park	CA	-117.32	50.70	-115.16	52.26	Banff-Nationalpark
+Site	Machu Picchu	PE	-72.545	-13.163	-72.545	-13.163
+Region	Torres del Paine	CL	-73.50	-51.35	-72.50	-50.75
+Coast	Great Barrier Reef	AU	142.50	-24.50	153.00	-10.70	Großes Barriereriff
+Region	Fiordland	NZ	166.40	-46.30	168.20	-44.40	Milford Sound
+Island	Kos	GR	26.91	36.65	27.36	36.92

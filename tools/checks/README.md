@@ -6,7 +6,7 @@ fails, the site is not published and the previous version stays online.
 - `versions.js`: the app version is the same in its four places, and `sw.js` stores the same Leaflet and Plotly files
   that `index.html` loads.
 - `browser.js`: opens the app in Chromium and goes through start, data download, reload, two places with forecast,
-  reference mode, stored pins, the detailed map, a phone screen with its chart pane, and offline use. Any page error fails the check. Open-Meteo and the
+  reference mode, stored pins, the search, the detailed map, a phone screen with its chart pane, and offline use. Any page error fails the check. Open-Meteo and the
   map tiles are stand-ins, and Leaflet and Plotly come from npm, so an outage elsewhere cannot block a release. This
   also means that the check does not notice if one of those services changes or goes down.
 

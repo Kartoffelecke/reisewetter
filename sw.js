@@ -7,7 +7,7 @@
 // - Climate data is not handled here: the app stores it in IndexedDB itself. Forecasts and
 //   altitude lookups go straight to Open-Meteo.
 // Bump VERSION together with the app version in index.html.
-const VERSION = '2.11.0';
+const VERSION = '2.12.0';
 const SHELL = 'reisewetter-shell-' + VERSION;
 const LIBS = 'reisewetter-libs-v1';
 const TILES = 'reisewetter-tiles-v1';

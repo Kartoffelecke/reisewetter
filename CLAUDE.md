@@ -1,6 +1,6 @@
 # Reisewetter: overview for agents
 
-Interactive map that compares the travel climate of places: click the map, get weekly temperature (low, average, high),
+Interactive map that compares the travel climate of places: click the map or search for a place, get weekly temperature (low, average, high),
 rain and rain days, plus a live forecast. Live at https://kartoffelecke.github.io/reisewetter/ (public repo and site).
 
 This file covers how the code is organised, how to release and test, and past decisions. Read these for the rest:
@@ -35,6 +35,7 @@ This file covers how the code is organised, how to release and test, and past de
 | CLIMATE DATA, PLACE NAMES | `parseClimate`, `findCell` (nearest land cell), `nearestPlace` |
 | ALTITUDE | `parseHeights`, `LAPSE_RATE`, `loadElevation`, `applyHeightCorrection` |
 | FORECAST | `loadForecastData` (16-day and ECMWF EC46), `buildForecastSeries`, `buildWeeklyForecast` |
+| SEARCH | `parseAreas`, `searchKey`, `buildSearchIndex`, `matchScore`, `searchPlaces`, `goToResult`, the search box |
 | DATA LOADING | `PARSERS`, `initData`, `downloadFiles`, the download box |
 | COLOUR SCALES | `settingsFor`, `overlayMode` (absolute or relative), `lutFor` |
 | MAP OVERLAY | `renderOverlay`: one world canvas of 28 km cells, below zoom 6 |
@@ -52,7 +53,8 @@ Other files:
   It does not touch `data/`, forecasts or altitude lookups.
 - `manifest.webmanifest`, `icons/`: for adding the app to a home screen.
 - `tools/climate-data/`: `reduce.py`, `correct.py`, `pack.py`, `check.py` build and check the climate files.
-- `tools/manifest.py`, `tools/places/export.js`: data manifest and place names.
+- `tools/manifest.py`, `tools/places/export.js`: data manifest; place names and areas for the search
+  (`extra-areas.tsv` there: holiday regions added by hand).
 - `tools/checks/`: `versions.js` and `browser.js`, the automatic release checks.
 - `tools/validation/`: station comparison, and the fit behind the temperature correction.
 
@@ -70,6 +72,7 @@ User settings are in localStorage under `reisewetter.*` keys.
   - `DECODERS` in `app.js` with `tools/climate-data/pack.py`;
   - the week formula in `app.js`, `reduce.py` and `data/README.md`;
   - `RAIN_DAY_MM` in `app.js` with the 0.25 mm threshold that is built into the source data;
+  - `searchKey` in `app.js` with `key` in `tools/places/export.js`;
   - the cell order of `heights-v1.bin.gz` and `climate-v3.bin.gz`.
 - When data changes, use a new file name (`climate-v4…`) and regenerate the manifest; see `data/README.md`.
 
@@ -116,6 +119,8 @@ Changes that don't affect the app, such as this file, need no version bump.
 - **Temperature chart:** one chart with a low-to-high band for every pin (owner's choice, v2.10.0). Bands overlap with many
   pins; a warning or a limit on pins may come later. Charts of differences show only the averages, because the difference
   of the lows can be above that of the highs.
+- **Search:** runs on the stored lists, without a geocoding service: offline, private, and no terms that rule out commercial
+  use. Points get a pin, areas are only shown on the map.
 - **Base map:** only the terrain map (OpenTopoMap). The street map and the value under the cursor were removed at the
   owner's request in v2.11.0.
 - **Terrain tiles:** come from the US bucket (`s3.amazonaws.com/elevation-tiles-prod`). The Frankfurt copy

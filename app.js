@@ -167,6 +167,7 @@ let markers = [];
 let colorIndex = 0;
 let climate = null;          // decoded climate dataset, see parseClimate()
 let places = null;           // decoded place list, see parsePlaces()
+let areas = null;            // countries, regions, islands ... for the search, see parseAreas()
 let heights = null;          // ERA5 terrain height (m) per land cell, see parseHeights()
 let selectedWeek = currentWeek();
 let overlayVariable = 'tmax'; // '' = off
@@ -309,7 +310,8 @@ function updateMarkerVisual(marker) {
 
 let markerIdCounter = 0;
 
-function createMarker(lat, lon, color = nextColor()) {
+// pickedPlace: { name, label } of a place chosen in the search; otherwise the marker is named after its surroundings.
+function createMarker(lat, lon, color = nextColor(), pickedPlace = null) {
   const marker = {
     id: 'm' + (markerIdCounter++),
     lat, lon,
@@ -318,6 +320,7 @@ function createMarker(lat, lon, color = nextColor()) {
     errorMessage: null,
     cell: null,
     place: null,
+    pickedPlace,
     baseStats: null,             // climate of the grid cell
     weeklyStats: null,           // the same, temperatures adjusted to the marker's altitude
     heightShift: 0,
@@ -333,6 +336,7 @@ function createMarker(lat, lon, color = nextColor()) {
     const pos = e.target.getLatLng();
     marker.lat = pos.lat;
     marker.lon = pos.lng;
+    marker.pickedPlace = null;
     savePins();
     loadMarkerData(marker);
     renderAllCharts();
@@ -378,7 +382,7 @@ map.on('click', (e) => {
 // Remembers the pins (places, colours, which one is the reference) for the next visit. Everything else
 // about a pin is looked up again when it is restored.
 function savePins() {
-  const pins = markers.map((m) => ({ lat: m.lat, lon: m.lon, color: m.color }));
+  const pins = markers.map((m) => ({ lat: m.lat, lon: m.lon, color: m.color, place: m.pickedPlace || undefined }));
   const reference = markers.findIndex((m) => m.id === referenceId); // -1 = none
   try { localStorage.setItem(PINS_KEY, JSON.stringify({ pins, reference, colorIndex })); } catch (err) { /* ignore */ }
 }
@@ -390,7 +394,9 @@ function restorePins() {
   const restored = saved.pins.map((p) => {
     if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return null;
     const pos = L.latLng(p.lat, p.lon).wrap(); // the map opens on the main world copy
-    return createMarker(pos.lat, pos.lng, COLOR_PALETTE.includes(p.color) ? p.color : undefined);
+    const named = p.place && typeof p.place.name === 'string' && typeof p.place.label === 'string';
+    return createMarker(pos.lat, pos.lng, COLOR_PALETTE.includes(p.color) ? p.color : undefined,
+      named ? { name: p.place.name, label: p.place.label } : null);
   });
   if (Number.isInteger(saved.colorIndex) && saved.colorIndex >= 0) colorIndex = saved.colorIndex;
   // createMarker made the first pin the reference
@@ -400,7 +406,7 @@ function restorePins() {
 
 // Fills in a marker's name and weekly series from the local datasets.
 function loadMarkerData(marker) {
-  marker.place = places ? nearestPlace(marker.lat, marker.lon) : null;
+  marker.place = marker.pickedPlace || (places ? nearestPlace(marker.lat, marker.lon) : null);
   if (!climate) {
     marker.status = 'waiting';
   } else {
@@ -598,10 +604,10 @@ function countryName(code) {
   }
 }
 
-// TSV lines: name, country code, lat, lon, population. Indexed in 1° buckets for lookups.
+// TSV lines: name, country code, lat, lon, population, region, other names. Indexed in 1° buckets for lookups.
 function parsePlaces(buf) {
   const lines = new TextDecoder().decode(buf).split('\n');
-  const names = [], countries = [], lat = [], lon = [], pop = [];
+  const names = [], countries = [], lat = [], lon = [], pop = [], regions = [], others = [];
   const buckets = new Map();
   for (const line of lines) {
     if (!line) continue;
@@ -612,12 +618,14 @@ function parsePlaces(buf) {
     lat.push(+f[2]);
     lon.push(+f[3]);
     pop.push(+f[4]);
+    regions.push(f[5] || '');
+    others.push(f[6] || '');
     const key = Math.floor(+f[2]) * 1000 + Math.floor(+f[3]);
     let b = buckets.get(key);
     if (!b) buckets.set(key, (b = []));
     b.push(i);
   }
-  return { names, countries, lat, lon, pop, buckets };
+  return { names, countries, lat, lon, pop, regions, others, buckets };
 }
 
 // Picks a name for a clicked point: the place that best balances size and distance, so a
@@ -1007,14 +1015,230 @@ function forecastStatusText(marker) {
   return `Forecast fetched ${time}` + (f.errors.length ? ` (partly unavailable: ${f.errors.join('; ')})` : '');
 }
 
+// ---- SEARCH ----
+// Finds cities, countries, regions, islands, mountains ... in the stored place lists, so it also works offline.
+// A city or a peak gets a pin; a larger area is only shown on the map, because one pin could not stand for it.
+
+const SEARCH_RESULTS = 8;
+let searchIndex = null; // see buildSearchIndex(), null = not built yet
+
+// TSV lines: kind, name, country code or continent, west, south, east, north, weight, other names.
+function parseAreas(buf) {
+  return new TextDecoder().decode(buf).split('\n').filter(Boolean).map((line) => {
+    const f = line.split('\t');
+    return {
+      kind: f[0], name: f[1], where: /^[A-Z]{2}$/.test(f[2]) ? countryName(f[2]) : f[2],
+      west: +f[3], south: +f[4], east: +f[5], north: +f[6], weight: +f[7], others: f[8] || '',
+    };
+  });
+}
+
+// Spelling without case, accents and punctuation. tools/places/export.js has the same rules.
+function searchKey(s) {
+  const low = s.toLowerCase();
+  if (/^[a-z]+( [a-z]+)*$/.test(low)) return low;
+  return low.replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ø/g, 'o').replace(/ł/g, 'l')
+    .replace(/đ/g, 'd').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f'’ʻ‘`.]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+// "|munich|munchen|": all names of a place in one text, so that one search in it covers them all.
+const searchKeys = (name, others) => `|${searchKey(name)}|${others ? others.split('|').map(searchKey).join('|') + '|' : ''}`;
+
+function buildSearchIndex() {
+  const areaKeys = (areas || []).map((a) => searchKeys(a.name, a.others));
+  const countryKeys = new Map(); // all names of a country, by its English name
+  (areas || []).forEach((a, i) => { if (a.kind === 'Country' || a.kind === 'Territory') countryKeys.set(searchKey(a.name), areaKeys[i]); });
+  const byCode = new Map();
+  for (const code of new Set(places ? places.countries : [])) {
+    const k = searchKey(countryName(code));
+    byCode.set(code, countryKeys.get(k) || `|${k}|`);
+  }
+  searchIndex = {
+    areaKeys,
+    areaWhere: (areas || []).map((a) => countryKeys.get(searchKey(a.where)) || searchKeys(a.where, '')),
+    placeKeys: places ? places.names.map((n, i) => searchKeys(n, places.others[i])) : [],
+    byCode,
+  };
+}
+
+// How well a query fits: 0 = not at all, highest for a full name, then a name's start, then the start of a later word.
+function matchScore(keys, q) {
+  const at = keys.indexOf(q);
+  if (at < 0) return 0;
+  const main = keys.indexOf('|', 1);
+  const full = keys.indexOf(`|${q}|`);
+  if (full >= 0) return 4.5;
+  const start = keys.indexOf(`|${q}`);
+  if (start >= 0) return start < main ? 3 : 1.5;
+  return keys.includes(` ${q}`) ? 1 : 0;
+}
+
+// Entries whose name fits `q` and, if given, whose region or country fits `within`, best first.
+// A name spelled exactly as in `raw` comes before one that differs in its accents: Bali before Bāli.
+function findEntries(q, within, raw) {
+  const found = [];
+  const exact = (name) => (name.toLowerCase() === raw ? 0.5 : 0);
+  const fitsWithin = (keys) => matchScore(keys, within) > 0;
+  searchIndex.areaKeys.forEach((keys, i) => {
+    const m = matchScore(keys, q);
+    if (m && (!within || fitsWithin(searchIndex.areaWhere[i]))) found.push({ area: i, score: m + areas[i].weight + exact(areas[i].name) });
+  });
+  searchIndex.placeKeys.forEach((keys, i) => {
+    const m = matchScore(keys, q);
+    if (m && (!within || fitsWithin(searchIndex.byCode.get(places.countries[i])) || fitsWithin(searchKeys(places.regions[i], '')))) {
+      found.push({ place: i, score: m + Math.log10(places.pop[i]) + exact(places.names[i]) });
+    }
+  });
+  return found.sort((a, b) => b.score - a.score).slice(0, SEARCH_RESULTS);
+}
+
+function searchPlaces(text) {
+  if (!searchIndex) buildSearchIndex();
+  const comma = text.indexOf(',');
+  const typed = comma < 0 ? text : text.slice(0, comma);
+  const query = searchKey(typed).replace(/^mt /, 'mount ');
+  if (!query) return [];
+  const within = comma < 0 ? '' : searchKey(text.slice(comma + 1).split(',')[0]);
+  let found = findEntries(query, within, typed.trim().toLowerCase());
+  // "paris texas": the last words can also be the region or country.
+  const words = query.split(' ');
+  for (let n = words.length - 1; n > 0 && !within && !found.length; n--) {
+    found = findEntries(words.slice(0, n).join(' '), words.slice(n).join(' '));
+  }
+  // "Zuerich", typed without umlauts
+  const plain = query.replace(/([aou])e/g, '$1');
+  if (!found.length && plain !== query) found = findEntries(plain, within);
+  return found.map((f) => describeEntry(f, query));
+}
+
+// What the list shows for an entry, and what choosing it needs.
+function describeEntry(entry, query) {
+  const area = entry.area === undefined ? null : areas[entry.area];
+  const i = entry.place;
+  const name = area ? area.name : places.names[i];
+  const others = (area ? area.others : places.others[i]).split('|');
+  const byName = matchScore(searchKeys(name, ''), query) > 0;
+  const alias = byName ? '' : others.find((o) => o && matchScore(searchKeys(o, ''), query) > 0) || '';
+  if (area) return { name, alias, detail: [area.kind, area.where].filter(Boolean).join(' · '), area };
+  const country = countryName(places.countries[i]);
+  const region = [name, country].includes(places.regions[i]) ? '' : places.regions[i];
+  return { name, alias, detail: [region, country].filter(Boolean).join(', '), lat: places.lat[i], lon: places.lon[i], label: `${name}, ${country}` };
+}
+
+function goToResult(result) {
+  const { area } = result;
+  if (area && (area.west !== area.east || area.south !== area.north)) {
+    map.closePopup();
+    map.fitBounds([[area.south, area.west], [area.north, area.east]], { maxZoom: 12 });
+    return;
+  }
+  const lat = area ? area.south : result.lat, lon = area ? area.west : result.lon;
+  let marker = markers.find((m) => Math.abs(m.lat - lat) < 0.005 && Math.abs(m.lon - lon) < 0.005);
+  if (!marker) {
+    marker = createMarker(lat, lon, undefined, { name: result.name, label: result.label || result.name });
+    savePins();
+  }
+  map.setView([lat, lon], Math.max(map.getZoom(), 7));
+  marker.leafletMarker.openPopup();
+}
+
+const SearchControl = L.Control.extend({
+  options: { position: 'topright' },
+  onAdd() {
+    const el = L.DomUtil.create('div', 'search-control');
+    el.innerHTML = '<input type="search" id="search-input" placeholder="Search city, region, country…" autocomplete="off" autocorrect="off"'
+      + ' spellcheck="false" enterkeyhint="search" role="combobox" aria-label="Search for a place" aria-autocomplete="list"'
+      + ' aria-expanded="false" aria-controls="search-results"><div id="search-results" role="listbox" aria-label="Places" hidden></div>';
+    L.DomEvent.disableClickPropagation(el);
+    L.DomEvent.disableScrollPropagation(el);
+    L.DomEvent.on(el, 'click', L.DomEvent.stopPropagation); // see DataControl
+    return el;
+  },
+});
+new SearchControl().addTo(map);
+
+(() => {
+  const input = document.getElementById('search-input');
+  const list = document.getElementById('search-results');
+  let results = [], active = 0;
+
+  function close() {
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+
+  function setActive(i) {
+    active = i;
+    [...list.children].forEach((row, n) => row.setAttribute('aria-selected', String(n === i)));
+    input.setAttribute('aria-activedescendant', `search-result-${i}`);
+    list.children[i].scrollIntoView({ block: 'nearest' });
+  }
+
+  function update() {
+    results = [];
+    if (!searchKey(input.value)) return close();
+    if (places || areas) results = searchPlaces(input.value);
+    list.innerHTML = results.length
+      ? results.map((r, i) => `<div class="search-result" role="option" id="search-result-${i}"><span class="search-name">${escapeHtml(r.name)}`
+        + `${r.alias ? ` <span class="search-alias">(${escapeHtml(r.alias)})</span>` : ''}</span><span class="search-detail">${escapeHtml(r.detail)}</span></div>`).join('')
+      : `<div class="search-empty">${!places ? 'The search works once the climate data is downloaded.'
+        : areas ? 'Nothing found' : 'Nothing found. Countries and regions need the data update.'}</div>`;
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    input.removeAttribute('aria-activedescendant');
+    if (results.length) setActive(0);
+  }
+
+  function choose(i) {
+    const result = results[i];
+    if (!result) return;
+    input.value = '';
+    close();
+    input.blur(); // hides the keyboard on phones
+    goToResult(result);
+  }
+
+  input.addEventListener('input', update);
+  input.addEventListener('focus', () => {
+    if (phoneLayout.matches) setPaneLevel(0); // room for the results
+    update();
+  });
+  input.addEventListener('blur', close);
+  input.addEventListener('keydown', (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Escape') {
+      input.value = '';
+      close();
+    } else if (e.key === 'Enter') {
+      choose(active);
+    } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && results.length && !list.hidden) {
+      e.preventDefault();
+      setActive((active + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length);
+    }
+  });
+  list.addEventListener('mousedown', (e) => e.preventDefault()); // keeps the focus in the input until the click
+  list.addEventListener('mousemove', (e) => {
+    const i = [...list.children].indexOf(e.target.closest('.search-result'));
+    if (i >= 0 && i !== active) setActive(i);
+  });
+  list.addEventListener('click', (e) => {
+    const row = e.target.closest('.search-result');
+    if (row) choose([...list.children].indexOf(row));
+  });
+})();
+
 // ---- DATA LOADING ----
 
-const PARSERS = { climate: parseClimate, places: parsePlaces, heights: parseHeights };
+const PARSERS = { climate: parseClimate, places: parsePlaces, areas: parseAreas, heights: parseHeights };
 
 function applyDataset(key, data) {
   if (key === 'climate') climate = data;
   if (key === 'places') places = data;
+  if (key === 'areas') areas = data;
   if (key === 'heights') heights = data;
+  if (key === 'places' || key === 'areas') searchIndex = null; // built again on the next search
 }
 
 function onDataChanged() {

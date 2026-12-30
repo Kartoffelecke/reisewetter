@@ -6,7 +6,8 @@ The browser downloads these files once, when the user clicks "Download climate d
 |---|---|---|
 | `climate-v3.bin.gz` | 18 MB (100 MB unpacked) | weekly climate values for the charts and the map overlay |
 | `heights-v1.bin.gz` | 0.5 MB | mean terrain height of each climate grid cell |
-| `places-v1.tsv.gz` | 1.9 MB | place names, used to label markers |
+| `places-v2.tsv.gz` | 2.4 MB | cities and towns, used to label markers and for the search |
+| `areas-v1.tsv.gz` | 0.2 MB | countries, regions, islands, mountains, lakes and similar, for the search |
 
 `climate-manifest.json` lists each file with its size and SHA-256, under `files.<key>`. The key is also the
 IndexedDB key. On each visit the app reads the manifest and offers to download any file that is missing, or whose
@@ -15,17 +16,40 @@ hash differs from the stored copy. The top-level `file`, `bytes` and `sha256` fi
 
 ## Place names
 
-`places-v1.tsv.gz` is a gzipped TSV, sorted by population (largest first), with one place per line:
-`name`, ISO country code, latitude, longitude, population. It holds 117,589 places with a population of at least 1000,
+`places-v2.tsv.gz` is a gzipped TSV, sorted by population (largest first), with one place per line:
+`name`, ISO country code, latitude, longitude, population, region, other names
+(separated by `|`). It holds 117,589 places with a population of at least 1000,
 from [GeoNames](https://www.geonames.org/) (CC BY 4.0) via the `all-the-cities` npm package. Districts of cities
-(`PPLX`) and historical or abandoned places are left out.
+(`PPLX`) and historical or abandoned places are left out. The region (state, province) comes from the Natural Earth outline
+around the place, and the names in other languages from Natural Earth's list of larger cities (6,300 matches by GeoNames id).
 
 The app picks the place that best balances size and distance: within 30 km it maximises `log10(population) - km / 8`.
 Otherwise it uses the nearest place within 150 km. Above 12 km it says "near …". The country name comes from
 the browser (`Intl.DisplayNames`).
 
-Rebuild it with `npm install all-the-cities@3.1.0`, then
-`node tools/places/export.js ./node_modules/all-the-cities data/places-v1.tsv.gz`.
+## Areas
+
+`areas-v1.tsv.gz` is a gzipped TSV with one area per line: kind, name, ISO country code or continent, west, south, east, north,
+weight, other names (separated by `|`). It holds 5,445 areas from [Natural Earth](https://www.naturalearthdata.com/) (public
+domain, 1:10m), plus holiday regions from `tools/places/extra-areas.tsv`, whose boxes were set by hand and are approximate.
+
+- The box is what the map shows. It covers the largest part of an area and what is close to it, so France comes without
+  French Guiana, and the United States without Alaska and Hawaii. East is above 180 for areas across the date line.
+- For a peak or a cape, west equals east and south equals north.
+- The weight is on the scale of `log10(population)`, so the search can sort areas and cities together.
+
+## Rebuilding the places and areas
+
+```
+npm install --prefix ../places all-the-cities@3.1.0
+mkdir ../earth && cd ../earth
+for f in admin_0_countries admin_0_map_units admin_1_states_provinces populated_places lakes \
+  geography_regions_polys geography_regions_points geography_regions_elevation_points; do
+  curl -fO https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_$f.geojson; done
+cd -
+node tools/places/export.js ../places/node_modules/all-the-cities ../earth data
+python3 tools/manifest.py data
+```
 
 # Climate data
 

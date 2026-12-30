@@ -141,7 +141,7 @@ const overlaySum = (page) => page.evaluate(() => (overlayCanvas
   ? overlayCanvas.getContext('2d').getImageData(0, 0, overlayCanvas.width, overlayCanvas.height).data.reduce((a, b) => a + b, 0) : 0));
 
 // The app writes this footer text last, after it has parsed the data and redrawn everything.
-const dataStored = (page) => page.waitForFunction(() => climate && places && heights
+const dataStored = (page) => page.waitForFunction(() => climate && places && areas && heights
   && /stored.*places/.test(document.getElementById('data-label').textContent));
 
 // What the page looked like when a step failed, for the log.
@@ -185,6 +185,15 @@ async function main() {
       page = await openPage(context, origin, problems);
       openPages.push(page);
       await page.getByText(`Reisewetter v${version}`, { exact: true }).waitFor();
+    });
+    await step('the search says that it needs the data, above the download box', async () => {
+      await page.locator('#search-input').fill('rome');
+      const onTop = await page.evaluate(() => {
+        const box = document.querySelector('.search-empty').getBoundingClientRect();
+        return !!document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2).closest('.search-empty');
+      });
+      assert(onTop, 'the message is covered');
+      await page.locator('#search-input').press('Escape');
     });
     await step('the climate data downloads and colours the map', async () => {
       await page.getByRole('button', { name: 'Download climate data' }).click();
@@ -248,6 +257,40 @@ async function main() {
       assert.deepStrictEqual(await pins(), before);
       assert(before[1][3], 'Rome is not the reference');
     });
+    await step('the search finds places by name, also in other languages', async () => {
+      const first = (text) => page.evaluate((t) => { const [r] = searchPlaces(t); return r ? `${r.name}: ${r.detail}` : ''; }, text);
+      for (const [text, expected] of [
+        ['par', 'Paraguay: Country · South America'], ['paris', 'Paris: Île-de-France, France'], ['Paris, Texas', 'Paris: Texas, United States'],
+        ['springfield illinois', 'Springfield: Illinois, United States'], ['münchen', 'Munich: Bavaria, Germany'], ['Zuerich', 'Zürich: Switzerland'],
+        ['USA', 'United States: Country · North America'], ['toskana', 'Tuscany: Region · Italy'], ['zugspitze', 'Zugspitze: Mountain · Germany / Austria'],
+        ['gardasee', 'Lake Garda: Lake'], ['xyzzy', ''],
+      ]) assert.strictEqual(await first(text), expected, `search for "${text}"`);
+    });
+    await step('choosing a city sets a pin with its name, choosing a country only shows it', async () => {
+      const input = page.locator('#search-input');
+      await input.fill('potsdam');
+      await screenshot(page, 'search');
+      await page.locator('.search-result').first().click();
+      await placesReady(page, 3);
+      const pin = () => page.evaluate(() => { const m = markers[2]; return [m.lat.toFixed(3), m.lon.toFixed(3), markerLabel(m)]; });
+      assert.strictEqual((await pin())[2], 'Potsdam, Germany');
+      assert(await page.evaluate(() => map.getBounds().contains(markers[2].leafletMarker.getLatLng()) && map.getZoom() >= 7), 'the pin is not in view');
+      const before = await pin();
+      await page.reload();
+      await dataStored(page);
+      await placesReady(page, 3);
+      assert.deepStrictEqual(await pin(), before);
+      await input.fill('potsdam');
+      await input.press('Enter');
+      await input.fill('ital');
+      await input.press('ArrowDown');
+      await input.press('ArrowUp');
+      await input.press('Enter');
+      await page.waitForFunction(() => map.getBounds().contains([[37, 7], [47, 18]]) && map.getZoom() >= 4);
+      assert.strictEqual(await page.evaluate(() => markers.length), 3, 'the search set a pin it should not');
+      assert(!await page.locator('#search-results').isVisible(), 'the results are still open');
+      await page.evaluate(() => removeMarker(markers[2]));
+    });
     await step('the detailed map is drawn from zoom 6, the world map below it', async () => {
       await page.evaluate(() => map.setView([47, 11], 7, { animate: false }));
       await page.waitForFunction(() => map.hasLayer(fineLayer) && !map.hasLayer(overlayLayer) && fineTiles.size > 0
@@ -271,6 +314,16 @@ async function main() {
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       assert(width <= 390, `the page is ${width} px wide`);
       await screenshot(page, 'phone');
+    });
+    await step('on a phone the search fits next to the zoom buttons', async () => {
+      await page.locator('#search-input').fill('santa');
+      await page.locator('.search-result').first().waitFor();
+      await screenshot(page, 'phone-search');
+      const box = await page.locator('.search-control').boundingBox();
+      const zoom = await page.locator('.leaflet-control-zoom').boundingBox();
+      assert(box.x >= zoom.x + zoom.width && box.x + box.width <= 390, 'the search covers the zoom buttons or leaves the screen');
+      await page.locator('#search-input').press('Escape');
+      assert(!await page.locator('#search-results').isVisible(), 'Escape does not close the results');
     });
     await step('on a phone the charts are a pane that is pulled up', async () => {
       const handle = page.locator('#pane-handle');
