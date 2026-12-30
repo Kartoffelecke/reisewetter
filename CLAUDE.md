@@ -114,9 +114,11 @@ Changes that don't affect the app, such as this file, need no version bump.
 
 ## Working rules
 
-<!-- Draft: the owner has not confirmed these yet. -->
+- Agents may push straight to `main` without asking first (owner's decision, 2026-12-30). Each push goes live at once,
+  so go through the release checklist, including the tests, before pushing.
 
-- Show screenshots of visible changes, desktop and phone, before releasing them.
-- Work on a branch. Push to `main` only when the owner has approved the release, since it goes live at once.
+<!-- The owner has not explicitly confirmed the rules below. -->
+
+- For visible changes, send screenshots (desktop and phone) with the release message.
 - Keep the app static: no build step, framework or new runtime dependency without asking.
 - Keep texts in the app and docs in English, and keep the READMEs current with the code.
