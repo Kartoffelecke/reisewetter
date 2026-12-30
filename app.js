@@ -88,6 +88,17 @@ const PALETTES = {
     label: 'Blues',
     colors: ['#f7fbff', '#deebf7', '#c6dbef', '#9ecae1', '#6baed6', '#4292c6', '#2171b5', '#08519c', '#08306b'],
   },
+  // Diverging scales with a neutral middle, for differences to the reference place.
+  rdbu: {
+    label: 'Blue – white – red',
+    colors: ['#053061', '#2166ac', '#4393c3', '#92c5de', '#d1e5f0', '#f7f7f7', '#fddbc7', '#f4a582',
+      '#d6604d', '#b2182b', '#67001f'],
+  },
+  brbg: {
+    label: 'Brown – white – teal',
+    colors: ['#543005', '#8c510a', '#bf812d', '#dfc27d', '#f6e8c3', '#f5f5f5', '#c7eae5', '#80cdc1',
+      '#35978f', '#01665e', '#003c30'],
+  },
 };
 
 const TEMP_PRESETS = [
@@ -116,7 +127,29 @@ const OVERLAYS = {
     presets: [{ label: '0 to 7', min: 0, max: 7 }, { label: '0 to 3', min: 0, max: 3 }, { label: '2 to 7', min: 2, max: 7 }],
   },
 };
+// Differences to the reference place: the same variables, with their own diverging colour settings.
+const symmetric = (...widths) => widths.map((w) => ({ label: `±${w}`, min: -w, max: w }));
+const REL_TEMP_PRESETS = symmetric(5, 10, 15, 25);
+Object.assign(OVERLAYS, {
+  tmax_rel: {
+    base: 'tmax', label: 'Max temperature', unit: '°C', digits: 1,
+    defaults: { palette: 'rdbu', min: -15, max: 15, reverse: false }, presets: REL_TEMP_PRESETS,
+  },
+  tmin_rel: {
+    base: 'tmin', label: 'Min temperature', unit: '°C', digits: 1,
+    defaults: { palette: 'rdbu', min: -15, max: 15, reverse: false }, presets: REL_TEMP_PRESETS,
+  },
+  rain_mm_rel: {
+    base: 'rain_mm', label: 'Rain per week', unit: 'mm', digits: 0,
+    defaults: { palette: 'brbg', min: -30, max: 30, reverse: false }, presets: symmetric(10, 30, 80),
+  },
+  rain_days_rel: {
+    base: 'rain_days', label: 'Rain days per week', unit: 'days', digits: 1,
+    defaults: { palette: 'brbg', min: -3, max: 3, reverse: false }, presets: symmetric(2, 4, 7),
+  },
+});
 const COLOR_SETTINGS_KEY = 'reisewetter.colors.v1';
+const RELATIVE_KEY = 'reisewetter.relative.v1';
 const OVERLAY_OPACITY = 0.65;
 const MERCATOR_MAX_LAT = 85.0511287798;
 
@@ -129,6 +162,17 @@ let places = null;           // decoded place list, see parsePlaces()
 let selectedWeek = currentWeek();
 let overlayVariable = 'tmax'; // '' = off
 let colorSettings = loadColorSettings();
+let referenceId = null;      // id of the reference marker, or null
+// Map colours and charts relative to the reference place (both on unless turned off).
+let relative = (() => {
+  try { return Object.assign({ map: true, charts: true }, JSON.parse(localStorage.getItem(RELATIVE_KEY))); } catch (err) { return { map: true, charts: true }; }
+})();
+
+// The reference marker, if it has climate data.
+function readyReference() {
+  const ref = markers.find((m) => m.id === referenceId);
+  return ref && ref.status === 'ready' ? ref : null;
+}
 
 function nextColor() {
   const c = COLOR_PALETTE[colorIndex % COLOR_PALETTE.length];
@@ -167,7 +211,8 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
 function buildIcon(marker) {
   return L.divIcon({
     className: '',
-    html: `<div class="marker-pin status-${marker.status}" style="background:${marker.color}"></div>`,
+    html: `<div class="marker-pin status-${marker.status}${marker.id === referenceId ? ' is-ref' : ''}" style="background:${marker.color}">`
+      + `${marker.id === referenceId ? '<span class="marker-star">★</span>' : ''}</div>`,
     iconSize: [20, 20],
     iconAnchor: [10, 19],
     popupAnchor: [0, -18],
@@ -182,12 +227,16 @@ function buildPopupContent(marker) {
   const coords = L.DomUtil.create('div', 'popup-coords', container);
   const status = L.DomUtil.create('div', 'popup-status', container);
   const forecast = L.DomUtil.create('div', 'popup-forecast', container);
-  const removeBtn = L.DomUtil.create('button', 'popup-remove', container);
+  const buttons = L.DomUtil.create('div', 'popup-buttons', container);
+  const refBtn = L.DomUtil.create('button', 'popup-ref', buttons);
+  refBtn.type = 'button';
+  refBtn.addEventListener('click', () => setReference(marker.id === referenceId ? null : marker));
+  const removeBtn = L.DomUtil.create('button', 'popup-remove', buttons);
   removeBtn.type = 'button';
   removeBtn.textContent = '× Remove';
   removeBtn.addEventListener('click', () => removeMarker(marker));
 
-  marker._popupEls = { title, coords, status, forecast };
+  marker._popupEls = { title, coords, status, forecast, refBtn };
   refreshPopupContent(marker);
   return container;
 }
@@ -195,7 +244,9 @@ function buildPopupContent(marker) {
 function refreshPopupContent(marker) {
   const els = marker._popupEls;
   if (!els) return;
-  els.title.textContent = markerLabel(marker);
+  els.title.textContent = (marker.id === referenceId ? '★ ' : '') + markerLabel(marker);
+  els.refBtn.textContent = marker.id === referenceId ? 'Unset reference' : '★ Set as reference';
+  els.refBtn.classList.toggle('active', marker.id === referenceId);
   els.coords.textContent = `${marker.lat.toFixed(4)}, ${marker.lon.toFixed(4)}`;
   els.status.classList.toggle('error', marker.status === 'error');
   if (marker.status === 'waiting') {
@@ -255,6 +306,7 @@ function createMarker(lat, lon) {
     renderAllCharts();
   });
 
+  if (!markers.length) referenceId = marker.id; // the first place is the reference until changed
   markers.push(marker);
   loadMarkerData(marker);
   renderAllCharts();
@@ -264,7 +316,23 @@ function createMarker(lat, lon) {
 function removeMarker(marker) {
   map.removeLayer(marker.leafletMarker);
   markers = markers.filter((m) => m.id !== marker.id);
+  if (marker.id === referenceId) {
+    setReference(markers[0] || null); // hand the reference on to the oldest remaining place
+    return;
+  }
   updateLegend();
+  renderAllCharts();
+}
+
+// Makes a marker the reference (null = none) and redraws everything that depends on it.
+function setReference(marker) {
+  const previous = markers.find((m) => m.id === referenceId);
+  referenceId = marker ? marker.id : null;
+  for (const m of [previous, marker]) {
+    if (m && markers.includes(m)) updateMarkerVisual(m);
+  }
+  updateLegend();
+  renderOverlay();
   renderAllCharts();
 }
 
@@ -294,6 +362,7 @@ function loadMarkerData(marker) {
   }
   updateMarkerVisual(marker);
   requestForecast(marker);
+  if (marker.id === referenceId) renderOverlay();
 }
 
 // ---- INDEXEDDB ----
@@ -974,24 +1043,44 @@ function valueAtPosition(variable, s, t) {
   return r * r;
 }
 
-function formatTick(v) {
+function formatTick(v, signed) {
   const r = Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
-  return String(r).replace('-', '−');
+  return (signed && r > 0 ? '+' : '') + String(r).replace('-', '−');
 }
 
-const lutCache = {};
+// Signed number for differences: "+3.2", "−1.0", "0.0".
+function formatDelta(v, digits) {
+  const t = v.toFixed(digits);
+  if (Number(t) === 0) return (0).toFixed(digits);
+  return (v > 0 ? '+' : '−') + Math.abs(v).toFixed(digits);
+}
 
-function lutFor(variable) {
-  const s = settingsFor(variable);
-  const key = [variable, s.palette, s.reverse, s.min, s.max].join('|');
-  if (lutCache[key]) return lutCache[key];
-  const dec = DECODERS[variable];
+// What the map shows right now: { key, base, ref, refValue }. key selects the colour settings
+// ('tmax' or 'tmax_rel'); refValue is the reference place's value in the selected week.
+function overlayMode() {
+  const ref = relative.map ? readyReference() : null;
+  if (!overlayVariable || !ref) return { key: overlayVariable, base: overlayVariable, ref: null, refValue: 0 };
+  return {
+    key: overlayVariable + '_rel', base: overlayVariable, ref,
+    refValue: ref.weeklyStats[overlayVariable][selectedWeek - 1],
+  };
+}
+
+let lutCache = {};
+
+// Colour per stored byte. In relative mode the colour is for the value minus refValue.
+function lutFor(key, base, refValue) {
+  const s = settingsFor(key);
+  const id = [key, s.palette, s.reverse, s.min, s.max, refValue].join('|');
+  if (lutCache[id]) return lutCache[id];
+  if (Object.keys(lutCache).length > 64) lutCache = {}; // one per reference week: keep it bounded
+  const dec = DECODERS[base];
   const bytes = new Uint8ClampedArray(256 * 4);
   for (let b = 0; b < 256; b++) {
-    const rgb = paletteColor(s.palette, s.reverse, scalePosition(variable, s, dec(b)));
+    const rgb = paletteColor(s.palette, s.reverse, scalePosition(key, s, dec(b) - refValue));
     bytes.set([rgb[0], rgb[1], rgb[2], 255], b * 4);
   }
-  return (lutCache[key] = new Uint32Array(bytes.buffer)); // platform byte order, matches ImageData's Uint32 view
+  return (lutCache[id] = new Uint32Array(bytes.buffer)); // platform byte order, matches ImageData's Uint32 view
 }
 
 // ---- MAP OVERLAY ----
@@ -1043,7 +1132,8 @@ function renderOverlay() {
     overlayImageData = overlayCanvas.getContext('2d').createImageData(W, H);
     mercatorRowMap = buildMercatorRowMap(H);
   }
-  const lut = lutFor(overlayVariable);
+  const mode = overlayMode();
+  const lut = lutFor(mode.key, mode.base, mode.refValue);
   const codes = climate.codes[overlayVariable];
   const weekOffset = (selectedWeek - 1) * climate.nland;
   const px = new Uint32Array(overlayImageData.data.buffer);
@@ -1086,12 +1176,16 @@ const legendControl = new LegendControl().addTo(map);
 function updateOverlayLegend() {
   const el = legendControl._el;
   if (!climate || !overlayVariable) { el.style.display = 'none'; return; }
-  const spec = OVERLAYS[overlayVariable], s = settingsFor(overlayVariable);
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => formatTick(valueAtPosition(overlayVariable, s, t)));
-  ticks[0] = (s.min > 0 || overlayVariable.startsWith('t') ? '≤' : '') + ticks[0];
+  const mode = overlayMode(), spec = OVERLAYS[mode.key], s = settingsFor(mode.key);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => formatTick(valueAtPosition(mode.key, s, t), !!mode.ref));
+  ticks[0] = (s.min > 0 || mode.ref || overlayVariable.startsWith('t') ? '≤' : '') + ticks[0];
   ticks[4] = '≥' + ticks[4];
+  const title = mode.ref
+    ? `${spec.label} vs ★ ${escapeHtml(markerShortLabel(mode.ref))} (${mode.refValue.toFixed(spec.digits)} ${spec.unit})`
+    : `${spec.label} (${spec.unit})`;
   el.style.display = '';
-  el.innerHTML = `<div class="overlay-legend-title"><span>${spec.label} (${spec.unit})</span><span class="overlay-legend-edit">✎</span></div>`
+  el.classList.toggle('relative', !!mode.ref);
+  el.innerHTML = `<div class="overlay-legend-title"><span>${title}</span><span class="overlay-legend-edit">✎</span></div>`
     + `<div class="overlay-legend-bar" style="background:${paletteGradient(s.palette, s.reverse)}"></div>`
     + `<div class="overlay-legend-scale">${ticks.map((t) => `<span>${t}</span>`).join('')}</div>`
     + '<div class="overlay-legend-hover"></div>';
@@ -1103,10 +1197,11 @@ map.on('mousemove', (e) => {
   if (!hover) return;
   const { row, col } = cellRowCol(e.latlng.lat, e.latlng.lng);
   const index = climate.cellIndex[row * climate.nlon + col];
-  const spec = OVERLAYS[overlayVariable];
+  const spec = OVERLAYS[overlayVariable], mode = overlayMode();
   if (index < 0) { hover.textContent = 'Sea: no data'; return; }
   const v = DECODERS[overlayVariable](climate.codes[overlayVariable][(selectedWeek - 1) * climate.nland + index]);
-  hover.textContent = `Under cursor: ${v.toFixed(spec.digits)} ${spec.unit}`;
+  hover.textContent = `Under cursor: ${v.toFixed(spec.digits)} ${spec.unit}`
+    + (mode.ref ? ` (${formatDelta(v - mode.refValue, spec.digits)})` : '');
 });
 map.on('mouseout', () => {
   const hover = legendControl._el.querySelector('.overlay-legend-hover');
@@ -1126,8 +1221,8 @@ function closePaletteDialog() {
 }
 
 function renderPaletteDialog() {
-  const v = overlayVariable, spec = OVERLAYS[v], s = settingsFor(v);
-  document.getElementById('palette-dialog-title').textContent = `Colours: ${spec.label}`;
+  const v = overlayMode().key, spec = OVERLAYS[v], s = settingsFor(v);
+  document.getElementById('palette-dialog-title').textContent = `Colours: ${spec.label}${spec.base ? ' (difference to reference)' : ''}`;
   const opts = document.getElementById('palette-options');
   opts.innerHTML = Object.entries(PALETTES).map(([key, p]) => `<button type="button" class="palette-option${key === s.palette ? ' selected' : ''}" data-palette="${key}">`
     + `<span class="palette-swatch" style="background:${paletteGradient(key, s.reverse)}"></span><span>${escapeHtml(p.label)}</span></button>`).join('');
@@ -1142,7 +1237,7 @@ function renderPaletteDialog() {
 }
 
 function applyColorChange(patch) {
-  saveSettings(overlayVariable, patch);
+  saveSettings(overlayMode().key, patch);
   renderPaletteDialog();
   renderOverlay();
 }
@@ -1156,11 +1251,11 @@ paletteDialog.addEventListener('click', (e) => {
   if (option) applyColorChange({ palette: option.dataset.palette });
   const preset = e.target.closest('.range-preset');
   if (preset) {
-    const p = OVERLAYS[overlayVariable].presets[+preset.dataset.preset];
+    const p = OVERLAYS[overlayMode().key].presets[+preset.dataset.preset];
     applyColorChange({ min: p.min, max: p.max });
   }
   if (e.target.closest('#palette-reset')) {
-    delete colorSettings[overlayVariable];
+    delete colorSettings[overlayMode().key];
     applyColorChange({});
   }
 });
@@ -1192,6 +1287,17 @@ function updateLegend() {
     swatch.style.background = m.color;
     item.appendChild(swatch);
 
+    const isRef = m.id === referenceId;
+    item.classList.toggle('is-ref', isRef);
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.className = 'legend-ref' + (isRef ? ' active' : '');
+    star.textContent = isRef ? '★' : '☆';
+    star.title = isRef ? 'Reference place (click to unset)' : 'Use as reference: compare everything to this place';
+    star.setAttribute('aria-pressed', String(isRef));
+    star.addEventListener('click', () => setReference(isRef ? null : m));
+    item.appendChild(star);
+
     const label = document.createElement('span');
     label.textContent = markerLabel(m);
     item.appendChild(label);
@@ -1213,6 +1319,27 @@ function updateLegend() {
     el.appendChild(item);
   }
   el.hidden = markers.length === 0;
+  updateReferenceBar();
+}
+
+// "Compared to ★ Berlin: [x] map [x] charts", shown while a reference is set.
+function updateReferenceBar() {
+  const ref = markers.find((m) => m.id === referenceId);
+  const bar = document.getElementById('reference-bar');
+  bar.hidden = !ref;
+  if (!ref) return;
+  document.getElementById('reference-name').textContent = markerShortLabel(ref);
+  document.getElementById('rel-map').checked = relative.map;
+  document.getElementById('rel-charts').checked = relative.charts;
+}
+
+for (const [id, key] of [['rel-map', 'map'], ['rel-charts', 'charts']]) {
+  document.getElementById(id).addEventListener('change', (e) => {
+    relative[key] = e.target.checked;
+    try { localStorage.setItem(RELATIVE_KEY, JSON.stringify(relative)); } catch (err) { /* ignore */ }
+    if (key === 'map') renderOverlay();
+    else renderAllCharts();
+  });
 }
 
 // ---- CHARTS ----
@@ -1222,20 +1349,48 @@ const HOVER_FORMAT = {
   tmax: { d: 1, unit: '°C' }, tmin: { d: 1, unit: '°C' }, rain_mm: { d: 0, unit: 'mm' }, rain_days: { d: 1, unit: 'd' },
 };
 
+// The reference place the charts are relative to, or null for absolute charts. Needs the
+// reference's data and at least one other place: with only the reference, absolute values say more.
+function chartReference() {
+  const ref = relative.charts ? readyReference() : null;
+  return ref && markers.some((m) => m.status === 'ready' && m !== ref) ? ref : null;
+}
+
+function weeklyForecast(marker, variable) {
+  const f = marker.forecast;
+  return showForecast && f && f.status === 'ready' ? f.weekly[variable] : null;
+}
+
 // The climate line carries the whole tooltip for its marker:
 // "Place: 2.5 °C (avg.) / 4.1 ± 2.3 °C (fc.)", the forecast part only for weeks that have one.
-function buildTraces(marker, values, variable) {
+// With a reference (ref), other places show signed differences to it, the reference its own values.
+function buildTraces(marker, variable, ref) {
   const { d, unit } = HOVER_FORMAT[variable];
-  const f = marker.forecast;
-  const weekly = showForecast && f && f.status === 'ready' ? f.weekly[variable] : null;
-  const fc = (i) => {
-    const w = weekly && weekly[i];
-    if (!w) return '';
-    return ` / ${w.y.toFixed(d)}${w.z != null ? ` ± ${w.z.toFixed(d)}` : ''} ${unit} (fc.)`;
+  const own = marker.weeklyStats[variable];
+  const isRef = !!ref && marker === ref;
+  const delta = !!ref && !isRef;
+  const values = ref ? own.map((v, i) => v - ref.weeklyStats[variable][i]) : own;
+  const fcOwn = weeklyForecast(marker, variable), fcRef = delta ? weeklyForecast(ref, variable) : null;
+  const num = (v) => (delta ? formatDelta(v, d) : v.toFixed(d));
+  const name = markerShortLabel(marker) + (isRef ? ' (ref.)' : '');
+  // bin: 0-51 this year, 52.. the repeated weeks after New Year.
+  const tooltip = (bin) => {
+    let text = `${name}: ${num(delta ? values[bin % WEEKS] : own[bin % WEEKS])} ${unit} (avg.)`;
+    let fc = fcOwn && fcOwn[bin];
+    if (fc && delta) {
+      const r = fcRef && fcRef[bin];
+      // Spread of a difference: the two spreads combined as if independent.
+      fc = r ? { y: fc.y - r.y, z: fc.z != null && r.z != null ? Math.hypot(fc.z, r.z) : null } : null;
+    }
+    if (fc) text += ` / ${num(fc.y)}${fc.z != null ? ` ± ${fc.z.toFixed(d)}` : ''} ${unit} (fc.)`;
+    return escapeHtml(text);
   };
   const weeks = Array.from({ length: WEEKS }, (_, i) => i + 1);
   const ext = weeks.slice(0, EXT_WEEKS);
-  const line = { type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false, line: { color: marker.color, width: 2 } };
+  const line = {
+    type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false,
+    line: { color: marker.color, width: isRef ? 2.5 : 2 },
+  };
   return [
     // This year, then next year's first weeks (faded, they repeat January) joined across New Year.
     Object.assign({}, line, { x: weeks.map((w) => weekCenter(w)), y: values }),
@@ -1249,17 +1404,37 @@ function buildTraces(marker, values, variable) {
       type: 'scatter', mode: 'markers', name: markerLabel(marker), showlegend: false,
       x: weeks.map((w) => weekCenter(w)).concat(ext.map((w) => weekCenter(w, 1))),
       y: values.concat(ext.map((w) => values[w - 1])),
-      customdata: weeks.map((w) => fc(w - 1)).concat(ext.map((w) => fc(WEEKS + w - 1))),
+      customdata: weeks.map((w) => tooltip(w - 1)).concat(ext.map((w) => tooltip(WEEKS + w - 1))),
       marker: { color: marker.color, size: 0.1 },
-      hovertemplate: `${escapeHtml(markerShortLabel(marker))}: %{y:.${d}f} ${unit} (avg.)%{customdata}<extra></extra>`,
+      hovertemplate: '%{customdata}<extra></extra>',
     },
   ];
 }
 
-function buildForecastTraces(marker, variable) {
+// Forecast points by chart x: the 16-day forecast where there is one, else the outlook median.
+function forecastPoints(series) {
+  const out = new Map();
+  for (const p of series.ext) out.set(p.x, { y: p.y, short: false });
+  for (const p of series.short) out.set(p.x, { y: p.y, short: true });
+  return out;
+}
+
+function buildForecastTraces(marker, variable, ref) {
   const f = marker.forecast;
   if (!showForecast || !f || f.status !== 'ready') return [];
-  const s = f.series[variable], traces = [];
+  let s = f.series[variable];
+  if (ref) {
+    // Relative: the forecast difference to the reference on the same dates; the reference is the zero line.
+    const rf = ref.forecast;
+    if (marker === ref || !rf || rf.status !== 'ready') return [];
+    const mine = forecastPoints(s), theirs = forecastPoints(rf.series[variable]);
+    s = { short: [], ext: [] };
+    for (const x of Array.from(mine.keys()).sort()) {
+      const a = mine.get(x), b = theirs.get(x);
+      if (b) s[a.short && b.short ? 'short' : 'ext'].push({ x, y: a.y - b.y });
+    }
+  }
+  const traces = [];
   const line = (seg, dash, width) => ({
     type: 'scatter', mode: 'lines', hoverinfo: 'skip', showlegend: false,
     x: seg.map((p) => p.x), y: seg.map((p) => p.y),
@@ -1283,7 +1458,7 @@ function chartShapes() {
   return shapes;
 }
 
-function chartLayout(spec) {
+function chartLayout(spec, ref) {
   return {
     margin: { l: 50, r: 10, t: 10, b: 30 },
     dragmode: 'zoom', // drag across a chart to zoom the weeks; y stays fixed
@@ -1300,7 +1475,9 @@ function chartLayout(spec) {
       tickangle: 0, // keep month names horizontal on narrow screens
       tickfont: { size: window.innerWidth < 500 ? 9 : 12 },
     },
-    yaxis: { title: spec.yTitle, fixedrange: true },
+    yaxis: ref
+      ? { title: `Δ ${spec.yTitle}`, fixedrange: true, zeroline: true, zerolinecolor: '#777', zerolinewidth: 1 }
+      : { title: spec.yTitle, fixedrange: true },
     hovermode: 'x unified',
     hoverdistance: -1, // always the nearest week, also when zoomed in far
     hoverlabel: { font: { size: window.innerWidth < 500 ? 11 : 12 } },
@@ -1337,7 +1514,7 @@ function onChartRelayout(sourceId, ev) {
 
 function initCharts() {
   for (const spec of CHART_SPECS) {
-    Plotly.newPlot(spec.id, [], chartLayout(spec), PLOTLY_CONFIG);
+    Plotly.newPlot(spec.id, [], chartLayout(spec, null), PLOTLY_CONFIG);
     const el = document.getElementById(spec.id);
     // Clicking a chart picks that week for the map overlay.
     el.on('plotly_click', (ev) => {
@@ -1358,11 +1535,15 @@ function initCharts() {
 function renderAllCharts() {
   const readyMarkers = markers.filter((m) => m.status === 'ready');
   document.getElementById('forecast-note').hidden = !(showForecast && readyMarkers.some((m) => m.forecast && m.forecast.status === 'ready'));
+  const ref = chartReference();
+  for (const el of document.querySelectorAll('.chart-ref')) {
+    el.textContent = ref ? ` · difference to ★ ${markerShortLabel(ref)}` : '';
+  }
   for (const spec of CHART_SPECS) {
     const traces = [];
-    for (const m of readyMarkers) traces.push(...buildTraces(m, m.weeklyStats[spec.variable], spec.variable));
-    for (const m of readyMarkers) traces.push(...buildForecastTraces(m, spec.variable));
-    Plotly.react(spec.id, traces, chartLayout(spec), PLOTLY_CONFIG);
+    for (const m of readyMarkers) traces.push(...buildTraces(m, spec.variable, ref));
+    for (const m of readyMarkers) traces.push(...buildForecastTraces(m, spec.variable, ref));
+    Plotly.react(spec.id, traces, chartLayout(spec, ref), PLOTLY_CONFIG);
   }
 }
 

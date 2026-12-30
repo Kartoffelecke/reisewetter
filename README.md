@@ -2,6 +2,8 @@
 
 An interactive, client-side travel weather comparison map. Click anywhere on the world map to drop a marker; the app plots weekly average max/min temperature, rain days and rainfall for that location so you can compare multiple destinations side by side. Markers are labelled with the nearest city or town. A colour overlay shows any of these values worldwide for a selected week. Click its legend to choose the colour scale and range. When "Forecast" is on, each marker also shows the [Open-Meteo](https://open-meteo.com/) 16-day forecast (dashed) and the ECMWF EC46 outlook to about six weeks (dotted, with the 10–90 % range of its 51 runs). These come live from Open-Meteo's free API and are cached in the browser for 3 hours. The charts run from January into February of the next year (the repeated weeks are faded), so zooming and forecasts can cross New Year; drag across a chart to zoom all four, or use "Next 6 weeks".
 
+One place is the reference (★, the first marker by default; click ☆ on another chip or "Set as reference" in its popup to change it). By default the map then colours every place as warmer (red) or colder (blue) than the reference in the selected week, wetter (teal) or drier (brown) for rain, and the charts show each place's difference to the reference, which becomes the zero line. Both can be switched off under the markers ("Compared to ★ …: Map / Charts"); the choice is remembered. In relative charts the forecast is the difference between the two places' forecasts on the same dates; its ± combines both spreads as if they were independent.
+
 Live demo: https://kartoffelecke.github.io/reisewetter/
 
 ## How it works

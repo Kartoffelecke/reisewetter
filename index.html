@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Bump the version here and in the ?v= of app.js and style.css on every release,
      so browsers fetch the new files instead of their cached copies. -->
-<meta name="app-version" content="2.4.0">
+<meta name="app-version" content="2.5.0">
 <title>Reisewetter — Travel Weather Comparison</title>
 
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -14,7 +14,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 
-<link rel="stylesheet" href="style.css?v=2.4.0">
+<link rel="stylesheet" href="style.css?v=2.5.0">
 </head>
 <body>
 
@@ -39,6 +39,12 @@
     <label class="forecast-toggle" title="Show the weather forecast for your markers in the charts (Open-Meteo)"><input type="checkbox" id="forecast-toggle" checked> Forecast</label>
   </div>
   <div id="marker-legend"></div>
+  <div id="reference-bar" hidden>
+    <span class="reference-label">Compared to <span class="reference-star">★</span> <b id="reference-name"></b>:</span>
+    <label title="Colour the map as warmer/colder (wetter/drier) than the reference in the selected week"><input type="checkbox" id="rel-map" checked> Map</label>
+    <label title="Show the charts as the difference to the reference"><input type="checkbox" id="rel-charts" checked> Charts</label>
+    <span class="reference-hint">☆ on a place makes it the reference</span>
+  </div>
 </header>
 
 <div id="main">
@@ -56,19 +62,19 @@
       <button type="button" id="reset-zoom" hidden>Reset zoom</button>
     </div>
     <div class="chart-card">
-      <h2>Max Temperature (°C)</h2>
+      <h2>Max Temperature (°C)<span class="chart-ref"></span></h2>
       <div id="chart-tmax" class="chart"></div>
     </div>
     <div class="chart-card">
-      <h2>Min Temperature (°C)</h2>
+      <h2>Min Temperature (°C)<span class="chart-ref"></span></h2>
       <div id="chart-tmin" class="chart"></div>
     </div>
     <div class="chart-card">
-      <h2>Rain Days per Week (≥ 0.25 mm)</h2>
+      <h2>Rain Days per Week (≥ 0.25 mm)<span class="chart-ref"></span></h2>
       <div id="chart-raindays" class="chart"></div>
     </div>
     <div class="chart-card">
-      <h2>Rain per Week (mm)</h2>
+      <h2>Rain per Week (mm)<span class="chart-ref"></span></h2>
       <div id="chart-rainmm" class="chart"></div>
     </div>
   </div>
@@ -104,6 +110,6 @@
   </div>
 </div>
 
-<script src="app.js?v=2.4.0"></script>
+<script src="app.js?v=2.5.0"></script>
 </body>
 </html>

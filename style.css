@@ -675,3 +675,99 @@ footer {
   border-color: var(--accent);
   color: #fff;
 }
+
+/* ---- Reference place ---- */
+
+.legend-ref {
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 14px;
+  line-height: 1;
+  color: #b0b0a8;
+  cursor: pointer;
+}
+
+.legend-ref:hover,
+.legend-ref.active {
+  color: #e0a800;
+}
+
+.legend-item.is-ref {
+  border-color: #e0a800;
+  background: #fff8e1;
+}
+
+#reference-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+
+#reference-bar[hidden] {
+  display: none;
+}
+
+#reference-bar label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.reference-star {
+  color: #e0a800;
+}
+
+.reference-hint {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.chart-ref {
+  font-weight: normal;
+  color: var(--text-muted);
+}
+
+.marker-pin.is-ref {
+  border-color: #e0a800;
+  border-width: 3px;
+}
+
+.marker-star {
+  display: block;
+  transform: rotate(45deg);
+  text-align: center;
+  font-size: 11px;
+  line-height: 15px;
+  color: #fff;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+
+.popup-buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.popup-ref {
+  border: 1px solid #e0a800;
+  border-radius: 4px;
+  background: #fff8e1;
+  color: #7a5c00;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.popup-ref.active {
+  background: #fff;
+}
+
+@media (max-width: 800px) {
+  .reference-hint {
+    display: none;
+  }
+}
