@@ -61,6 +61,8 @@ Weeks use the same bins as the charts: `week = min(51, floor((dayOfYear - 1) / 7
   cells and shifts temperatures to the ground height from the
   [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) (AWS Open Data,
   loaded live for the visible area). Pixels lower than −10 m count as sea.
+  Their licence requires crediting the underlying sources (USGS, NOAA, Copernicus EU-DEM and national
+  agencies); the full list is in the app's "All sources" dialog.
 - Coastal cells mix land and sea, so they read milder than inland: summer highs at coastal stations are
   still about 1 °C too low on average, more where the cell is mostly sea (Cape Town, Honolulu, Wellington).
 - See [`tools/validation/README.md`](../tools/validation/README.md) for the station comparison.

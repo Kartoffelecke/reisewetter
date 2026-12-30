@@ -4,6 +4,10 @@ An interactive, client-side travel weather comparison map. Click anywhere on the
 
 Each marker's temperatures are adjusted to its own altitude (from Open-Meteo's elevation service), which matters in valleys and on mountains; the map's layer button switches to a terrain map with contour lines (OpenTopoMap). While a colour overlay is shown the base map turns grey, so the colours match the legend; the legend has an opacity slider. From zoom level 6 the overlay is drawn at terrain resolution: each pixel blends the nearby 28 km climate cells and, for temperatures, is shifted to the ground height (6.5 °C per km, heights from the public Mapzen terrain tiles on AWS), with a soft hill shading. Valleys then show warmer than the peaks around them.
 
+Once opened, the app also works offline: a service worker (`sw.js`) keeps the app files, the Leaflet and Plotly libraries and up to 3,000 recently viewed map and terrain tiles, and the climate data stays stored in the browser. Without a connection, forecasts and the altitude of new pins are not available, and map areas not viewed before stay blank. The app can be added to a phone's home screen. All data sources and their credits are listed under "All sources" in the footer.
+
+On every release, bump the version in `index.html` (three places) and `VERSION` in `sw.js`.
+
 One place is the reference (★, the first marker by default; click ☆ on another chip or "Set as reference" in its popup to change it). By default the map then colours every place as warmer (red) or colder (blue) than the reference in the selected week, wetter (teal) or drier (brown) for rain, and the charts show each place's difference to the reference, which becomes the zero line. Both can be switched off under the markers ("Compared to ★ …: Map / Charts"); the choice is remembered. In relative charts the forecast is the difference between the two places' forecasts on the same dates; its ± combines both spreads as if they were independent.
 
 Live demo: https://kartoffelecke.github.io/reisewetter/

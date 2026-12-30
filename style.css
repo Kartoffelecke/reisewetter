@@ -806,3 +806,12 @@ footer {
     cursor: pointer;
   }
 }
+
+/* ---- Data sources dialog ---- */
+.dialog.sources { max-width: 560px; max-height: 85vh; overflow-y: auto; font-size: 13px; }
+.dialog.sources dl { margin: 0; }
+.dialog.sources dt { font-weight: 600; margin-top: 10px; }
+.dialog.sources dd { margin: 2px 0 0; color: var(--text-muted); }
+.dialog.sources ul { margin: 4px 0 0; padding-left: 18px; font-size: 12px; }
+.dialog.sources li { margin: 2px 0; }
+.footer-credits a { color: inherit; }

@@ -1459,7 +1459,7 @@ const FineLayer = L.GridLayer.extend({
 const fineLayer = new FineLayer({
   opacity: overlayOpacity, className: 'climate-overlay', updateWhenZooming: false, keepBuffer: 1,
   zIndex: 50, // above the base maps (the layer switch numbers those 1, 2, ...)
-  attribution: 'Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a>',
+  attribution: 'Heights: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a> (USGS, NOAA, Copernicus &amp; <a href="#sources" class="sources-link">others</a>)',
 });
 fineLayer.on('tileunload', (e) => fineTiles.delete(e.tile));
 
@@ -1954,9 +1954,37 @@ async function hardReload() {
   btn.disabled = true;
   btn.textContent = 'Reloading…';
   const urls = [location.pathname, 'app.js', 'style.css', 'app.js?v=' + APP_VERSION, 'style.css?v=' + APP_VERSION, MANIFEST_URL];
+  try {
+    // the offline copy: fetch the newest service worker and drop the stored app files
+    const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+    if (reg) await reg.update();
+    if (window.caches) for (const name of await caches.keys()) if (name.startsWith('reisewetter-shell-')) await caches.delete(name);
+  } catch (err) { /* ignore */ }
   await Promise.all(urls.map((u) => fetch(u, { cache: 'reload' }).catch(() => null)));
   location.reload();
 }
+
+// Offline use: a service worker keeps the app files, libraries and recently viewed map tiles.
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Offline mode unavailable:', err));
+  });
+}
+
+// ---- DATA SOURCES DIALOG ----
+
+const sourcesDialog = document.getElementById('sources-dialog');
+document.addEventListener('click', (e) => {
+  if (e.target.closest('.sources-link')) {
+    e.preventDefault();
+    sourcesDialog.hidden = false;
+  } else if (e.target === sourcesDialog || (e.target.closest('#sources-dialog') && e.target.closest('.dialog-close, .dialog-done'))) {
+    sourcesDialog.hidden = true;
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') sourcesDialog.hidden = true;
+});
 
 document.getElementById('version-label').textContent = `Reisewetter v${APP_VERSION}`;
 document.getElementById('hard-reload-btn').addEventListener('click', hardReload);

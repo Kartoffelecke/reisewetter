@@ -3,10 +3,14 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<!-- Bump the version here and in the ?v= of app.js and style.css on every release,
-     so browsers fetch the new files instead of their cached copies. -->
-<meta name="app-version" content="2.7.0">
+<!-- Bump the version here, in the ?v= of app.js and style.css, and VERSION in sw.js on every
+     release, so browsers fetch the new files instead of their cached copies. -->
+<meta name="app-version" content="2.8.0">
 <title>Reisewetter — Travel Weather Comparison</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2563eb">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
 
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -14,7 +18,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 
-<link rel="stylesheet" href="style.css?v=2.7.0">
+<link rel="stylesheet" href="style.css?v=2.8.0">
 </head>
 <body>
 
@@ -83,7 +87,7 @@
 <footer>
   <span id="version-label"></span>
   <span id="data-label"></span>
-  <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0) · Forecast &amp; altitude: Open-Meteo (CC BY 4.0)</span>
+  <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0) · Forecast &amp; altitude: Open-Meteo (CC BY 4.0) · Heights: Mapzen terrain tiles · <a href="#sources" class="sources-link">All sources</a></span>
   <button type="button" id="hard-reload-btn" title="Fetch the newest version of the app, bypassing the browser cache">Reload latest version</button>
 </footer>
 
@@ -110,6 +114,47 @@
   </div>
 </div>
 
-<script src="app.js?v=2.7.0"></script>
+<div id="sources-dialog" class="dialog-backdrop" hidden>
+  <div class="dialog sources" role="dialog" aria-modal="true" aria-labelledby="sources-dialog-title">
+    <div class="dialog-head">
+      <h3 id="sources-dialog-title">Data sources</h3>
+      <button type="button" class="dialog-close" aria-label="Close">×</button>
+    </div>
+    <dl>
+      <dt>Climate</dt>
+      <dd>ERA5 reanalysis 1990–2019, Copernicus Climate Change Service (C3S), via
+        <a href="https://sites.research.google/weatherbench/">WeatherBench2</a>; adjusted with NOAA GHCN-Daily station data.</dd>
+      <dt>Place names</dt>
+      <dd><a href="https://www.geonames.org/">GeoNames</a> (CC BY 4.0)</dd>
+      <dt>Forecast, outlook and pin altitude</dt>
+      <dd><a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0), including ECMWF forecasts and the Copernicus 90 m elevation model</dd>
+      <dt>Maps</dt>
+      <dd>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors (ODbL);
+        terrain style © <a href="https://opentopomap.org/">OpenTopoMap</a> (CC BY-SA)</dd>
+      <dt>Terrain heights (detailed colouring)</dt>
+      <dd><a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen terrain tiles</a> on AWS Open Data:
+        <ul>
+          <li>ArcticDEM terrain data DEM(s) were created from DigitalGlobe, Inc., imagery and funded under National Science Foundation awards 1043681, 1559691, and 1542736;</li>
+          <li>Australia terrain data © Commonwealth of Australia (Geoscience Australia) 2017;</li>
+          <li>Austria terrain data © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich;</li>
+          <li>Canada terrain data contains information licensed under the Open Government Licence – Canada;</li>
+          <li>Europe terrain data produced using Copernicus data and information funded by the European Union - EU-DEM layers;</li>
+          <li>Global ETOPO1 terrain data U.S. National Oceanic and Atmospheric Administration;</li>
+          <li>Mexico terrain data source: INEGI, Continental relief, 2016;</li>
+          <li>New Zealand terrain data Copyright 2011 Crown copyright (c) Land Information New Zealand and the New Zealand Government (All rights reserved);</li>
+          <li>Norway terrain data © Kartverket;</li>
+          <li>United Kingdom terrain data © Environment Agency copyright and/or database right 2015. All rights reserved;</li>
+          <li>United States 3DEP (formerly NED) and global GMTED2010 and SRTM terrain data courtesy of the U.S. Geological Survey.</li>
+        </ul></dd>
+      <dt>Software</dt>
+      <dd><a href="https://leafletjs.com/">Leaflet</a> (BSD-2), <a href="https://plotly.com/javascript/">Plotly.js</a> (MIT)</dd>
+    </dl>
+    <div class="dialog-foot">
+      <button type="button" class="dialog-done">Done</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js?v=2.8.0"></script>
 </body>
 </html>
