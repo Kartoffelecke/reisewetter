@@ -1,0 +1,122 @@
+# Reisewetter: overview for agents
+
+Interactive map that compares the travel climate of places: click the map, get weekly max/min temperature, rain and
+rain days, plus a live forecast. Live at https://kartoffelecke.github.io/reisewetter/ (public repo and site).
+
+This file covers how the code is organised, how to release and test, and past decisions. Read these for the rest:
+
+- [`README.md`](README.md): what the app does, feature by feature.
+- [`data/README.md`](data/README.md): data sources, binary formats, accuracy, how to rebuild the data.
+- [`tools/validation/README.md`](tools/validation/README.md): comparison with weather stations.
+
+## Architecture
+
+- Static HTML/CSS/JS on GitHub Pages. No backend, build step, package.json, linter or automated tests.
+- Leaflet 1.9.4 (unpkg) and Plotly 2.35.2 (cdn.plot.ly) load from their CDNs as globals `L` and `Plotly`. A version
+  change must be made in both `index.html` and `LIB_FILES` in `sw.js`. Leaflet also has integrity hashes.
+- `app.js` is one classic script (no modules): state is in top-level variables, functions call each other directly.
+- Climate data is downloaded once from `data/` when the user clicks the button, checked against the manifest's
+  SHA-256 and kept in IndexedDB. Forecasts, pin altitudes and map/terrain tiles are fetched live.
+- Every push to `main` deploys the whole repository (`.github/workflows/deploy-pages.yml`), including this file.
+  Build and deploy are separate jobs on purpose: as one job, the deploy step did not find its artifact.
+
+## Code map
+
+`app.js` has `// ---- NAME ----` section headers; search for them. In file order:
+
+| Section | Main contents |
+|---|---|
+| CONSTANTS, STATE | `CHART_SPECS`, `DECODERS`, `PALETTES`, `OVERLAYS` (`*_rel` = relative to the reference), week helpers; `markers`, `climate`, `heights`, `places`, `selectedWeek`, `referenceId`, `relative` |
+| MAP, POPUP, MARKER LIFECYCLE | `BASEMAPS`, `createMarker`, `setReference`, `loadMarkerData` |
+| INDEXEDDB, DOWNLOAD HELPERS | `idbGet`/`idbPut`, `fetchManifest`, `gunzip`, `sha256Hex` |
+| CLIMATE DATA, PLACE NAMES | `parseClimate`, `findCell` (nearest land cell), `nearestPlace` |
+| ALTITUDE | `parseHeights`, `LAPSE_RATE`, `loadElevation`, `applyHeightCorrection` |
+| FORECAST | `loadForecastData` (16-day and ECMWF EC46), `buildForecastSeries`, `buildWeeklyForecast` |
+| DATA LOADING | `PARSERS`, `initData`, `downloadFiles`, the download box |
+| COLOUR SCALES | `settingsFor`, `overlayMode` (absolute or relative), `lutFor` |
+| MAP OVERLAY | `renderOverlay`: one world canvas of 28 km cells, below zoom 6 |
+| DETAILED OVERLAY | `drawFineTile`, `cellBlend`: terrain-resolution tiles, from zoom 6 (`FINE_MIN_ZOOM`) |
+| OVERLAY LEGEND, MARKER LEGEND | legend, opacity slider, colour dialog, marker chips, reference bar |
+| CHARTS, SYNCHRONISED ZOOM | `buildTraces`, `buildForecastTraces`, `chartLayout`, `setXRange` |
+| CONTROLS, FOOTER, DATA SOURCES DIALOG, BOOTSTRAP | week slider, toggles, `hardReload`, sources dialog, start-up |
+
+Other files:
+
+- `index.html`: page skeleton, app version, colour dialog, "All sources" dialog with the credits.
+- `style.css`: sections marked with `/* ---- */`; the mobile layout starts at 800 px and below.
+- `sw.js`: service worker for offline use. App files are network first, libraries and tiles stored copy first.
+  It does not touch `data/`, forecasts or altitude lookups.
+- `manifest.webmanifest`, `icons/`: for adding the app to a home screen.
+- `tools/climate-data/`: `reduce.py`, `correct.py`, `pack.py`, `check.py` build and check the climate files.
+- `tools/manifest.py`, `tools/places/export.js`: data manifest and place names.
+- `tools/validation/`: station comparison, and the fit behind the temperature correction.
+
+User settings are in localStorage under `reisewetter.*` keys.
+
+## Data in short
+
+- Source: ERA5 1990–2019 averages at 0.25° (about 28 km) via WeatherBench2, land cells only, 52 weekly values.
+- **Temperature correction** (in the data file): the source has 4 samples a day and misses the daily peak and
+  minimum. `correct.py` adjusts both with a model fitted on weather stations.
+- **Height shift** (in the app): temperatures move by 6.5 °C per km from the cell's mean height to the pin's altitude,
+  or from zoom 6 to each pixel's ground height. Below-zero altitudes count as 0 m.
+- These must stay in step:
+  - `DECODERS` in `app.js` with `tools/climate-data/pack.py`;
+  - the week formula in `app.js`, `reduce.py` and `data/README.md`;
+  - the 0.25 mm rain-day threshold in `app.js` (`RAIN_DAY_MM`) and `reduce.py`;
+  - the cell order of `heights-v1.bin.gz` and `climate-v2.bin.gz`.
+- When data changes, use a new file name (`climate-v3…`) and regenerate the manifest; see `data/README.md`.
+
+## Release checklist
+
+1. Bump the version in **four places**: in `index.html` the `app-version` meta tag, `style.css?v=` and `app.js?v=`;
+   in `sw.js` `VERSION`. Check with `grep -n "2\.8\.0" index.html sw.js` (use the old version: no hits may remain).
+2. Update the READMEs if behaviour or data changed, and the credits if a source was added.
+3. Test (below), then commit with the version in the subject, e.g. `Offline mode, … (v2.8.0)`.
+4. Get the change onto `main` (see Working rules). The push starts the deploy.
+5. Check that the "Deploy to GitHub Pages" run succeeded and that the live page's `app-version` is the new one.
+
+Changes that don't affect the app, such as this file, need no version bump.
+
+## Testing
+
+- Run `python3 -m http.server 8000` in the repo root and open http://localhost:8000. Opening the file directly
+  does not work, because the app fetches its data.
+- For browser tests use Playwright. Cloud environments may block `unpkg.com`, `cdn.plot.ly` and
+  `tile.openstreetmap.org`. Then get `leaflet@1.9.4` and `plotly.js-dist-min@2.35.2` with `npm pack`, outside the
+  repo, and serve those files with `context.route()`, including an `access-control-allow-origin: *` header.
+- Mock Open-Meteo too, because shared cloud addresses can hit its rate limit (HTTP 429).
+- Use `serviceWorkers: 'block'`, except when testing offline use.
+- Worth repeating before a release:
+  - data download, then a reload without a new download prompt;
+  - two markers with reference mode on and off, for map and charts;
+  - zoom below and above level 6;
+  - phone width;
+  - no page errors;
+  - after `sw.js` changes: a reload without network, and that a new version still arrives.
+
+## Decisions and limits
+
+- **Malaria layer:** added in v2.6.0, removed in v2.6.1 at the owner's request. Don't bring it back unasked.
+  `initData` still deletes the copy that v2.6.0 stored in browsers.
+- **Earlier data source:** NASA POWER was replaced by the stored ERA5 file (#1). ERA5 here has only 30-year averages, so
+  there are no year-to-year uncertainty bands.
+- **Terrain tiles:** come from the US bucket (`s3.amazonaws.com/elevation-tiles-prod`). The Frankfurt copy
+  (`elevation-tiles-prod-eu`) answers 403 to public requests, last checked 2026-12-30.
+- **Open-Meteo:** the free API is for non-commercial use only and needs no key. Ads, paid features or other commercial
+  use would need a paid plan.
+- **Coasts:** cells mix land and sea, so summer highs there read about 1 °C too low on average, in places more.
+- **Below sea level:** from zoom 6, ground lower than −10 m is treated as sea (`SEA_BELOW_M`), so deep land such as the
+  Dead Sea shore stays uncoloured. Pins there still work, but without extra warming below 0 m.
+- **Open sea** has no data. A pin uses the nearest land cell up to 4 cells away, otherwise it shows an error.
+- **Attribution is required:** keep the map credits, the footer line and the "All sources" dialog in `index.html`
+  complete. The Mapzen terrain tiles need their full source list there.
+
+## Working rules
+
+<!-- Draft: the owner has not confirmed these yet. -->
+
+- Show screenshots of visible changes, desktop and phone, before releasing them.
+- Work on a branch. Push to `main` only when the owner has approved the release, since it goes live at once.
+- Keep the app static: no build step, framework or new runtime dependency without asking.
+- Keep texts in the app and docs in English, and keep the READMEs current with the code.
