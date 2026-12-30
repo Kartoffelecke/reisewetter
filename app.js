@@ -150,6 +150,7 @@ Object.assign(OVERLAYS, {
 });
 const COLOR_SETTINGS_KEY = 'reisewetter.colors.v1';
 const RELATIVE_KEY = 'reisewetter.relative.v1';
+const PINS_KEY = 'reisewetter.pins.v1';
 const OVERLAY_OPACITY_KEY = 'reisewetter.overlayOpacity';
 let overlayOpacity = (() => {
   try { const v = parseFloat(localStorage.getItem(OVERLAY_OPACITY_KEY)); return v >= 0.2 && v <= 1 ? v : 0.65; } catch (err) { return 0.65; }
@@ -321,11 +322,11 @@ function updateMarkerVisual(marker) {
 
 let markerIdCounter = 0;
 
-function createMarker(lat, lon) {
+function createMarker(lat, lon, color = nextColor()) {
   const marker = {
     id: 'm' + (markerIdCounter++),
     lat, lon,
-    color: nextColor(),
+    color,
     status: 'waiting',
     errorMessage: null,
     cell: null,
@@ -345,6 +346,7 @@ function createMarker(lat, lon) {
     const pos = e.target.getLatLng();
     marker.lat = pos.lat;
     marker.lon = pos.lng;
+    savePins();
     loadMarkerData(marker);
     renderAllCharts();
   });
@@ -363,6 +365,7 @@ function removeMarker(marker) {
     setReference(markers[0] || null); // hand the reference on to the oldest remaining place
     return;
   }
+  savePins();
   updateLegend();
   renderAllCharts();
 }
@@ -371,6 +374,7 @@ function removeMarker(marker) {
 function setReference(marker) {
   const previous = markers.find((m) => m.id === referenceId);
   referenceId = marker ? marker.id : null;
+  savePins();
   for (const m of [previous, marker]) {
     if (m && markers.includes(m)) updateMarkerVisual(m);
   }
@@ -381,7 +385,31 @@ function setReference(marker) {
 
 map.on('click', (e) => {
   createMarker(e.latlng.lat, e.latlng.lng);
+  savePins();
 });
+
+// Remembers the pins (places, colours, which one is the reference) for the next visit. Everything else
+// about a pin is looked up again when it is restored.
+function savePins() {
+  const pins = markers.map((m) => ({ lat: m.lat, lon: m.lon, color: m.color }));
+  const reference = markers.findIndex((m) => m.id === referenceId); // -1 = none
+  try { localStorage.setItem(PINS_KEY, JSON.stringify({ pins, reference, colorIndex })); } catch (err) { /* ignore */ }
+}
+
+function restorePins() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(PINS_KEY)); } catch (err) { /* ignore unreadable pins */ }
+  if (!saved || !Array.isArray(saved.pins)) return;
+  const restored = saved.pins.map((p) => {
+    if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) return null;
+    const pos = L.latLng(p.lat, p.lon).wrap(); // the map opens on the main world copy
+    return createMarker(pos.lat, pos.lng, COLOR_PALETTE.includes(p.color) ? p.color : undefined);
+  });
+  if (Number.isInteger(saved.colorIndex) && saved.colorIndex >= 0) colorIndex = saved.colorIndex;
+  // createMarker made the first pin the reference
+  const reference = restored[saved.reference] || null;
+  if (restored.some(Boolean) && (reference ? reference.id : null) !== referenceId) setReference(reference);
+}
 
 // Fills in a marker's name and weekly series from the local datasets.
 function loadMarkerData(marker) {
@@ -1996,6 +2024,7 @@ overlaySelect.value = overlayVariable;
 setWeek(selectedWeek);
 updateLegend();
 updateDataLabel();
+restorePins();
 initData();
 
 let resizeDebounceTimer = null;
