@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <!-- Bump the version here and in the ?v= of app.js and style.css on every release,
      so browsers fetch the new files instead of their cached copies. -->
-<meta name="app-version" content="2.5.0">
+<meta name="app-version" content="2.6.0">
 <title>Reisewetter — Travel Weather Comparison</title>
 
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -14,7 +14,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
 
-<link rel="stylesheet" href="style.css?v=2.5.0">
+<link rel="stylesheet" href="style.css?v=2.6.0">
 </head>
 <body>
 
@@ -28,6 +28,11 @@
         <option value="tmin">Min temperature</option>
         <option value="rain_mm">Rain per week</option>
         <option value="rain_days">Rain days per week</option>
+        <optgroup label="Health">
+          <option value="malaria">Malaria</option>
+          <option value="malaria_pf">Malaria: P. falciparum</option>
+          <option value="malaria_pv">Malaria: P. vivax</option>
+        </optgroup>
         <option value="">No overlay</option>
       </select>
     </div>
@@ -83,7 +88,7 @@
 <footer>
   <span id="version-label"></span>
   <span id="data-label"></span>
-  <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0) · Forecast: Open-Meteo (CC BY 4.0)</span>
+  <span class="footer-credits">Climate: ERA5 (Copernicus C3S) via WeatherBench2 · Places: GeoNames (CC BY 4.0) · Forecast &amp; altitude: Open-Meteo (CC BY 4.0) · Malaria: Malaria Atlas Project (CC BY 3.0)</span>
   <button type="button" id="hard-reload-btn" title="Fetch the newest version of the app, bypassing the browser cache">Reload latest version</button>
 </footer>
 
@@ -110,6 +115,6 @@
   </div>
 </div>
 
-<script src="app.js?v=2.5.0"></script>
+<script src="app.js?v=2.6.0"></script>
 </body>
 </html>

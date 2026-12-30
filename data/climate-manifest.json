@@ -2,10 +2,22 @@
   "version": 2,
   "files": {
     "climate": {
-      "file": "climate-v1.bin.gz",
+      "file": "climate-v2.bin.gz",
       "label": "ERA5 climate 1990-2019, 0.25 deg",
-      "bytes": 14923458,
-      "sha256": "4d8cf6cb3ec358762f470c9ae13dfefdc16cd395de14f4d891f03d5316439ba4"
+      "bytes": 15039311,
+      "sha256": "e8dd9c63d9348e99d8f4e6f9944972ecab5baeb45b1fb91b9e109d8cf7484fc3"
+    },
+    "heights": {
+      "file": "heights-v1.bin.gz",
+      "label": "ERA5 terrain height per grid cell",
+      "bytes": 539697,
+      "sha256": "4bd9c5947eadf1453d99c5f56a7dac0be23bd8fb928b1fb3618f4c135911b068"
+    },
+    "malaria": {
+      "file": "malaria-v1.bin.gz",
+      "label": "Malaria Atlas Project incidence 2025",
+      "bytes": 123671,
+      "sha256": "5ee3a4a0fd236f0135661160b94511a67a066cffbbdccc8ad9c3eb3fb99cb599"
     },
     "places": {
       "file": "places-v1.tsv.gz",
@@ -14,7 +26,7 @@
       "sha256": "a8bcc8a972b0575e0d08b9ef220c133b7ee5152fc440eca6365ec9437772d28a"
     }
   },
-  "file": "climate-v1.bin.gz",
-  "bytes": 14923458,
-  "sha256": "4d8cf6cb3ec358762f470c9ae13dfefdc16cd395de14f4d891f03d5316439ba4"
+  "file": "climate-v2.bin.gz",
+  "bytes": 15039311,
+  "sha256": "e8dd9c63d9348e99d8f4e6f9944972ecab5baeb45b1fb91b9e109d8cf7484fc3"
 }

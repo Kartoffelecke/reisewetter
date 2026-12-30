@@ -57,6 +57,9 @@ const DECODERS = {
   rain_mm: (b) => (b / 9) * (b / 9),
   rain_days: (b) => b / 36,
 };
+// Malaria cases per 1,000 people per year; byte 0 = outside the modelled area (see tools/malaria/pack.py).
+const decodeMalaria = (b) => (b === 0 ? 0 : 10 ** (-3 + ((b - 1) * 6) / 254));
+Object.assign(DECODERS, { malaria: decodeMalaria, malaria_pf: decodeMalaria, malaria_pv: decodeMalaria });
 
 // Colour scales, evenly spaced colour stops from low to high.
 const PALETTES = {
@@ -87,6 +90,10 @@ const PALETTES = {
   blues: {
     label: 'Blues',
     colors: ['#f7fbff', '#deebf7', '#c6dbef', '#9ecae1', '#6baed6', '#4292c6', '#2171b5', '#08519c', '#08306b'],
+  },
+  ylorrd: {
+    label: 'Yellow – red',
+    colors: ['#ffffcc', '#ffeda0', '#fed976', '#feb24c', '#fd8d3c', '#fc4e2a', '#e31a1c', '#bd0026', '#800026'],
   },
   // Diverging scales with a neutral middle, for differences to the reference place.
   rdbu: {
@@ -127,6 +134,20 @@ const OVERLAYS = {
     presets: [{ label: '0 to 7', min: 0, max: 7 }, { label: '0 to 3', min: 0, max: 3 }, { label: '2 to 7', min: 2, max: 7 }],
   },
 };
+// Malaria (Malaria Atlas Project): one value per place, not per week; log colour scale.
+const MALARIA_PRESETS = [
+  { label: '0.1 to 300', min: 0.1, max: 300 }, { label: '1 to 300', min: 1, max: 300 }, { label: '0.01 to 100', min: 0.01, max: 100 },
+];
+const malariaSpec = (label) => ({
+  label, unit: 'cases per 1,000 per year', digits: 1, log: true, static: 'malaria',
+  defaults: { palette: 'ylorrd', min: 0.1, max: 300, reverse: false }, presets: MALARIA_PRESETS,
+});
+Object.assign(OVERLAYS, {
+  malaria: malariaSpec('Malaria'),
+  malaria_pf: malariaSpec('Malaria (P. falciparum)'),
+  malaria_pv: malariaSpec('Malaria (P. vivax)'),
+});
+
 // Differences to the reference place: the same variables, with their own diverging colour settings.
 const symmetric = (...widths) => widths.map((w) => ({ label: `±${w}`, min: -w, max: w }));
 const REL_TEMP_PRESETS = symmetric(5, 10, 15, 25);
@@ -159,6 +180,8 @@ let markers = [];
 let colorIndex = 0;
 let climate = null;          // decoded climate dataset, see parseClimate()
 let places = null;           // decoded place list, see parsePlaces()
+let heights = null;          // ERA5 terrain height (m) per land cell, see parseHeights()
+let malaria = null;          // malaria incidence per land cell, see parseMalaria()
 let selectedWeek = currentWeek();
 let overlayVariable = 'tmax'; // '' = off
 let colorSettings = loadColorSettings();
@@ -203,10 +226,28 @@ function escapeHtml(s) {
 // ---- MAP ----
 
 const map = L.map('map').setView([20, 10], 2);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 18,
-  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-}).addTo(map);
+const BASEMAP_KEY = 'reisewetter.basemap';
+const BASEMAPS = {
+  Streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }),
+  // Contour lines and hill shading, to see altitude.
+  Terrain: L.tileLayer('https://tile.opentopomap.org/{z}/{x}/{y}.png', {
+    maxZoom: 17,
+    attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, SRTM'
+      + ' | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (CC-BY-SA)',
+  }),
+};
+(() => {
+  let name = 'Streets';
+  try { name = BASEMAPS[localStorage.getItem(BASEMAP_KEY)] ? localStorage.getItem(BASEMAP_KEY) : name; } catch (err) { /* ignore */ }
+  BASEMAPS[name].addTo(map);
+  L.control.layers(BASEMAPS, null, { position: 'topleft' }).addTo(map);
+  map.on('baselayerchange', (e) => {
+    try { localStorage.setItem(BASEMAP_KEY, e.name); } catch (err) { /* ignore */ }
+  });
+})();
 
 function buildIcon(marker) {
   return L.divIcon({
@@ -225,6 +266,8 @@ function buildPopupContent(marker) {
   const container = L.DomUtil.create('div', 'popup-content');
   const title = L.DomUtil.create('div', 'popup-title', container);
   const coords = L.DomUtil.create('div', 'popup-coords', container);
+  const altitude = L.DomUtil.create('div', 'popup-altitude', container);
+  const health = L.DomUtil.create('div', 'popup-health', container);
   const status = L.DomUtil.create('div', 'popup-status', container);
   const forecast = L.DomUtil.create('div', 'popup-forecast', container);
   const buttons = L.DomUtil.create('div', 'popup-buttons', container);
@@ -236,7 +279,7 @@ function buildPopupContent(marker) {
   removeBtn.textContent = '× Remove';
   removeBtn.addEventListener('click', () => removeMarker(marker));
 
-  marker._popupEls = { title, coords, status, forecast, refBtn };
+  marker._popupEls = { title, coords, altitude, health, status, forecast, refBtn };
   refreshPopupContent(marker);
   return container;
 }
@@ -248,6 +291,8 @@ function refreshPopupContent(marker) {
   els.refBtn.textContent = marker.id === referenceId ? 'Unset reference' : '★ Set as reference';
   els.refBtn.classList.toggle('active', marker.id === referenceId);
   els.coords.textContent = `${marker.lat.toFixed(4)}, ${marker.lon.toFixed(4)}`;
+  els.altitude.textContent = altitudeText(marker);
+  els.health.textContent = marker.cell ? malariaText(marker.cell.index) : '';
   els.status.classList.toggle('error', marker.status === 'error');
   if (marker.status === 'waiting') {
     els.status.textContent = 'Waiting for climate data…';
@@ -290,7 +335,10 @@ function createMarker(lat, lon) {
     errorMessage: null,
     cell: null,
     place: null,
-    weeklyStats: null,
+    baseStats: null,             // climate of the grid cell
+    weeklyStats: null,           // the same, temperatures adjusted to the marker's altitude
+    heightShift: 0,
+    altitude: null,
     forecast: null,
   };
 
@@ -351,16 +399,19 @@ function loadMarkerData(marker) {
       marker.status = 'error';
       marker.errorMessage = 'No land within ~100 km (open sea is not covered)';
       marker.cell = null;
+      marker.baseStats = null;
       marker.weeklyStats = null;
     } else {
       marker.status = 'ready';
       marker.errorMessage = null;
       marker.cell = cell;
-      marker.weeklyStats = {};
-      for (const spec of CHART_SPECS) marker.weeklyStats[spec.variable] = seriesAt(spec.variable, cell.index);
+      marker.baseStats = {};
+      for (const spec of CHART_SPECS) marker.baseStats[spec.variable] = seriesAt(spec.variable, cell.index);
+      applyHeightCorrection(marker);
     }
   }
   updateMarkerVisual(marker);
+  requestElevation(marker);
   requestForecast(marker);
   if (marker.id === referenceId) renderOverlay();
 }
@@ -583,6 +634,138 @@ function nearestPlace(lat, lng) {
   if (!pick) return null;
   const name = `${places.names[pick.i]}, ${countryName(places.countries[pick.i])}`;
   return { label: pick.km > 12 ? `near ${name}` : name, name: places.names[pick.i], km: pick.km };
+}
+
+// ---- ALTITUDE ----
+
+// 'RWH1', uint32 nland, int16[nland]: mean terrain height of each land cell, in climate cell order.
+function parseHeights(buf) {
+  const dv = new DataView(buf);
+  if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'RWH1') {
+    throw new Error('Unknown heights data format');
+  }
+  const n = dv.getUint32(4, true);
+  if (buf.byteLength !== 8 + 2 * n) throw new Error('Heights data is corrupt (length)');
+  return new Int16Array(buf.slice(8));
+}
+
+// 'RWM1', uint32 header length, JSON header, then uint8[nland] per variable (same cell order as climate).
+function parseMalaria(buf) {
+  const dv = new DataView(buf);
+  if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'RWM1') {
+    throw new Error('Unknown malaria data format');
+  }
+  const headerLen = dv.getUint32(4, true);
+  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 8, headerLen)));
+  let pos = 8 + headerLen;
+  const codes = {};
+  for (const v of header.variables) {
+    codes[v.name] = new Uint8Array(buf, pos, header.nland);
+    pos += header.nland;
+  }
+  if (pos !== buf.byteLength) throw new Error('Malaria data is corrupt (length)');
+  return { header, codes };
+}
+
+// Codes of a map variable and the offset of the selected week (static layers have one value per cell).
+function overlaySource(variable) {
+  const spec = OVERLAYS[variable];
+  if (spec.static) {
+    const data = spec.static === 'malaria' ? malaria : null;
+    if (!data || !climate || data.header.nland !== climate.nland) return null;
+    return { codes: data.codes[variable], offset: 0 };
+  }
+  return climate ? { codes: climate.codes[variable], offset: (selectedWeek - 1) * climate.nland } : null;
+}
+
+function formatIncidence(v) {
+  if (v >= 10) return String(Math.round(v));
+  if (v >= 0.1) return v.toFixed(1);
+  return v < 0.01 ? '< 0.01' : v.toFixed(2);
+}
+
+// "Malaria 2025: 155 cases per 1,000 per year (mostly P. falciparum)" for a land cell index.
+function malariaText(index) {
+  if (!malaria || !climate || malaria.header.nland !== climate.nland || index == null) return '';
+  const pf = decodeMalaria(malaria.codes.malaria_pf[index]), pv = decodeMalaria(malaria.codes.malaria_pv[index]);
+  const year = malaria.header.year;
+  if (!pf && !pv) return `Malaria ${year}: no transmission in the modelled area`;
+  const kind = pf >= 3 * pv ? 'mostly P. falciparum' : pv >= 3 * pf ? 'mostly P. vivax' : 'P. falciparum and P. vivax';
+  return `Malaria ${year}: ${formatIncidence(pf + pv)} cases per 1,000 per year (${kind})`;
+}
+
+function cellHeight(cell) {
+  return heights && climate && heights.length === climate.nland && cell ? heights[cell.index] : null;
+}
+
+// Temperature falls by about 6.5 °C per km of height; the station comparison (tools/validation)
+// gave 6.4. A marker's temperatures are shifted from its grid cell's mean height to its own altitude.
+const LAPSE_RATE = 0.0065;
+const ELEVATION_URL = 'https://api.open-meteo.com/v1/elevation';
+const ELEVATION_CACHE_KEY = 'reisewetter.elevation.v1';
+const elevationCache = (() => {
+  try { return JSON.parse(localStorage.getItem(ELEVATION_CACHE_KEY)) || {}; } catch (err) { return {}; }
+})();
+const elevationRequests = new Map();
+
+// Altitude in metres of a point (Copernicus 90 m terrain model via Open-Meteo), cached for good.
+function loadElevation(key) {
+  if (key in elevationCache) return Promise.resolve(elevationCache[key]);
+  if (elevationRequests.has(key)) return elevationRequests.get(key);
+  const [lat, lon] = key.split(',');
+  const promise = fetchJson(`${ELEVATION_URL}?latitude=${lat}&longitude=${lon}`)
+    .then((data) => {
+      const m = data.elevation && data.elevation[0];
+      if (!Number.isFinite(m)) throw new Error('no altitude for this point');
+      elevationCache[key] = m;
+      const keys = Object.keys(elevationCache);
+      if (keys.length > 500) delete elevationCache[keys[0]];
+      try { localStorage.setItem(ELEVATION_CACHE_KEY, JSON.stringify(elevationCache)); } catch (err) { /* ignore */ }
+      return m;
+    })
+    .finally(() => elevationRequests.delete(key));
+  elevationRequests.set(key, promise);
+  return promise;
+}
+
+// Shift the marker's temperatures from its cell's height to its own altitude (when both are known).
+function applyHeightCorrection(marker) {
+  if (!marker.baseStats) return;
+  const cellH = cellHeight(marker.cell);
+  const alt = marker.altitude && marker.altitude.status === 'ready' ? marker.altitude.m : null;
+  marker.heightShift = cellH != null && alt != null ? LAPSE_RATE * (cellH - Math.max(0, alt)) : 0;
+  marker.weeklyStats = Object.assign({}, marker.baseStats);
+  for (const v of ['tmax', 'tmin']) marker.weeklyStats[v] = marker.baseStats[v].map((x) => x + marker.heightShift);
+}
+
+function requestElevation(marker) {
+  const key = forecastKey(marker.lat, marker.lon);
+  if (marker.altitude && marker.altitude.key === key && marker.altitude.status !== 'error') return;
+  marker.altitude = { key, status: 'loading' };
+  loadElevation(key)
+    .then((m) => { if (marker.altitude.key === key) marker.altitude = { key, status: 'ready', m }; })
+    .catch((err) => { if (marker.altitude.key === key) marker.altitude = { key, status: 'error', error: err.message || String(err) }; })
+    .finally(() => {
+      if (marker.altitude.key !== key || !markers.includes(marker)) return;
+      applyHeightCorrection(marker);
+      refreshPopupContent(marker);
+      renderAllCharts();
+      if (marker.id === referenceId) renderOverlay();
+    });
+}
+
+function altitudeText(marker) {
+  const a = marker.altitude;
+  if (!a || a.status === 'loading') return 'Altitude: loading…';
+  if (a.status === 'error') return 'Altitude unknown: grid-cell temperatures shown';
+  const cellH = cellHeight(marker.cell);
+  let text = `Altitude ${Math.round(a.m)} m`;
+  if (cellH != null && marker.status === 'ready') {
+    const shift = marker.heightShift || 0;
+    text += ` · grid cell ${cellH} m`;
+    if (Math.abs(shift) >= 0.05) text += `, temperatures ${shift > 0 ? '+' : '−'}${Math.abs(shift).toFixed(1)} °C`;
+  }
+  return text;
 }
 
 // ---- FORECAST (Open-Meteo, fetched live per marker) ----
@@ -854,11 +1037,13 @@ function forecastStatusText(marker) {
 
 // ---- DATA LOADING ----
 
-const PARSERS = { climate: parseClimate, places: parsePlaces };
+const PARSERS = { climate: parseClimate, places: parsePlaces, heights: parseHeights, malaria: parseMalaria };
 
 function applyDataset(key, data) {
   if (key === 'climate') climate = data;
   if (key === 'places') places = data;
+  if (key === 'heights') heights = data;
+  if (key === 'malaria') malaria = data;
 }
 
 function onDataChanged() {
@@ -1014,8 +1199,14 @@ function hexToRgb(hex) {
 }
 
 // Position 0..1 of a value on the variable's scale (clamped to the chosen range).
+function scaleTransform(spec) {
+  if (spec.log) return (x) => Math.log10(Math.max(1e-6, x));
+  if (spec.sqrt) return (x) => Math.sqrt(Math.max(0, x));
+  return (x) => x;
+}
+
 function scalePosition(variable, s, v) {
-  const f = OVERLAYS[variable].sqrt ? (x) => Math.sqrt(Math.max(0, x)) : (x) => x;
+  const f = scaleTransform(OVERLAYS[variable]);
   const lo = f(s.min), hi = f(s.max);
   const t = hi === lo ? 0 : (f(v) - lo) / (hi - lo);
   return Math.max(0, Math.min(1, t));
@@ -1037,6 +1228,10 @@ function paletteGradient(palette, reverse) {
 
 // Inverse of scalePosition, for legend tick labels.
 function valueAtPosition(variable, s, t) {
+  if (OVERLAYS[variable].log) {
+    const lo = Math.log10(Math.max(1e-6, s.min)), hi = Math.log10(Math.max(1e-6, s.max));
+    return 10 ** (lo + t * (hi - lo));
+  }
   if (!OVERLAYS[variable].sqrt) return s.min + t * (s.max - s.min);
   const lo = Math.sqrt(Math.max(0, s.min)), hi = Math.sqrt(Math.max(0, s.max));
   const r = lo + t * (hi - lo);
@@ -1044,7 +1239,7 @@ function valueAtPosition(variable, s, t) {
 }
 
 function formatTick(v, signed) {
-  const r = Math.abs(v) >= 10 ? Math.round(v) : Math.round(v * 10) / 10;
+  const r = Math.abs(v) >= 10 ? Math.round(v) : Math.abs(v) >= 0.1 || v === 0 ? Math.round(v * 10) / 10 : Number(v.toPrecision(1));
   return (signed && r > 0 ? '+' : '') + String(r).replace('-', '−');
 }
 
@@ -1058,7 +1253,7 @@ function formatDelta(v, digits) {
 // What the map shows right now: { key, base, ref, refValue }. key selects the colour settings
 // ('tmax' or 'tmax_rel'); refValue is the reference place's value in the selected week.
 function overlayMode() {
-  const ref = relative.map ? readyReference() : null;
+  const ref = relative.map && overlayVariable && !OVERLAYS[overlayVariable].static ? readyReference() : null;
   if (!overlayVariable || !ref) return { key: overlayVariable, base: overlayVariable, ref: null, refValue: 0 };
   return {
     key: overlayVariable + '_rel', base: overlayVariable, ref,
@@ -1080,6 +1275,7 @@ function lutFor(key, base, refValue) {
     const rgb = paletteColor(s.palette, s.reverse, scalePosition(key, s, dec(b) - refValue));
     bytes.set([rgb[0], rgb[1], rgb[2], 255], b * 4);
   }
+  if (OVERLAYS[key].static) bytes.fill(0, 0, 4); // 0 = outside the modelled area: leave the map visible
   return (lutCache[id] = new Uint32Array(bytes.buffer)); // platform byte order, matches ImageData's Uint32 view
 }
 
@@ -1120,7 +1316,8 @@ function buildMercatorRowMap(height) {
 
 function renderOverlay() {
   updateOverlayLegend();
-  if (!climate || !overlayVariable) {
+  const source = overlayVariable ? overlaySource(overlayVariable) : null;
+  if (!climate || !source) {
     if (overlayLayer && map.hasLayer(overlayLayer)) map.removeLayer(overlayLayer);
     return;
   }
@@ -1134,8 +1331,7 @@ function renderOverlay() {
   }
   const mode = overlayMode();
   const lut = lutFor(mode.key, mode.base, mode.refValue);
-  const codes = climate.codes[overlayVariable];
-  const weekOffset = (selectedWeek - 1) * climate.nland;
+  const { codes, offset: weekOffset } = source;
   const px = new Uint32Array(overlayImageData.data.buffer);
   const { cellIndex } = climate;
   for (let y = 0; y < H; y++) {
@@ -1175,30 +1371,36 @@ const legendControl = new LegendControl().addTo(map);
 
 function updateOverlayLegend() {
   const el = legendControl._el;
-  if (!climate || !overlayVariable) { el.style.display = 'none'; return; }
+  if (!climate || !overlayVariable || !overlaySource(overlayVariable)) { el.style.display = 'none'; return; }
   const mode = overlayMode(), spec = OVERLAYS[mode.key], s = settingsFor(mode.key);
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => formatTick(valueAtPosition(mode.key, s, t), !!mode.ref));
   ticks[0] = (s.min > 0 || mode.ref || overlayVariable.startsWith('t') ? '≤' : '') + ticks[0];
   ticks[4] = '≥' + ticks[4];
   const title = mode.ref
     ? `${spec.label} vs ★ ${escapeHtml(markerShortLabel(mode.ref))} (${mode.refValue.toFixed(spec.digits)} ${spec.unit})`
-    : `${spec.label} (${spec.unit})`;
+    : spec.static === 'malaria' ? `${spec.label} ${malaria.header.year}, ${spec.unit}` : `${spec.label} (${spec.unit})`;
+  const note = spec.static === 'malaria'
+    ? '<div class="overlay-legend-note">Model estimate by the Malaria Atlas Project, not medical advice. Check WHO/CDC travel advice.</div>' : '';
   el.style.display = '';
   el.classList.toggle('relative', !!mode.ref);
   el.innerHTML = `<div class="overlay-legend-title"><span>${title}</span><span class="overlay-legend-edit">✎</span></div>`
     + `<div class="overlay-legend-bar" style="background:${paletteGradient(s.palette, s.reverse)}"></div>`
     + `<div class="overlay-legend-scale">${ticks.map((t) => `<span>${t}</span>`).join('')}</div>`
-    + '<div class="overlay-legend-hover"></div>';
+    + note + '<div class="overlay-legend-hover"></div>';
 }
 
 map.on('mousemove', (e) => {
-  if (!climate || !overlayVariable) return;
+  if (!climate || !overlayVariable || !overlaySource(overlayVariable)) return;
   const hover = legendControl._el.querySelector('.overlay-legend-hover');
   if (!hover) return;
   const { row, col } = cellRowCol(e.latlng.lat, e.latlng.lng);
   const index = climate.cellIndex[row * climate.nlon + col];
   const spec = OVERLAYS[overlayVariable], mode = overlayMode();
   if (index < 0) { hover.textContent = 'Sea: no data'; return; }
+  if (spec.static === 'malaria') {
+    hover.textContent = 'Under cursor: ' + malariaText(index).replace(/^Malaria \d+: /, '');
+    return;
+  }
   const v = DECODERS[overlayVariable](climate.codes[overlayVariable][(selectedWeek - 1) * climate.nland + index]);
   hover.textContent = `Under cursor: ${v.toFixed(spec.digits)} ${spec.unit}`
     + (mode.ref ? ` (${formatDelta(v - mode.refValue, spec.digits)})` : '');
