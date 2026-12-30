@@ -222,6 +222,16 @@ async function main() {
       assert.notStrictEqual(absolute.overlay, relative.overlay, 'the map colours did not change');
       await screenshot(page, 'desktop');
     });
+    await step('pins, colours and the reference survive a reload', async () => {
+      const pins = () => page.evaluate(() => markers.map((m) => [m.lat.toFixed(6), m.lon.toFixed(6), m.color, m.id === referenceId]));
+      await page.locator('.legend-ref').nth(1).click(); // Rome instead of the first pin
+      const before = await pins();
+      await page.reload();
+      await dataStored(page);
+      await placesReady(page, 2);
+      assert.deepStrictEqual(await pins(), before);
+      assert(before[1][3], 'Rome is not the reference');
+    });
     await step('the detailed map is drawn from zoom 6, the world map below it', async () => {
       await page.evaluate(() => map.setView([47, 11], 7, { animate: false }));
       await page.waitForFunction(() => map.hasLayer(fineLayer) && !map.hasLayer(overlayLayer) && fineTiles.size > 0
@@ -241,7 +251,7 @@ async function main() {
       await dataStored(page);
       await page.waitForFunction(() => map.getSize().x > 0 && map.getSize().x <= 390);
       await clickMap(page, 48, 10); // southern Germany, in view at the start position
-      await placesReady(page, 1);
+      await placesReady(page, 3); // with the two stored pins
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       assert(width <= 390, `the page is ${width} px wide`);
       await screenshot(page, 'phone');
