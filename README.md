@@ -21,8 +21,9 @@ Live demo: https://kartoffelecke.github.io/reisewetter/
 
 ## Releasing
 
-Bump the version in `index.html`: the `app-version` meta tag and the `?v=` on `app.js` and `style.css`. Otherwise browsers
-can keep the old files for up to 10 minutes. The footer shows the version and has a "Reload latest version" button.
+Bump the version in four places: in `index.html` the `app-version` meta tag and the `?v=` on `app.js` and `style.css`, and
+in `sw.js` the `VERSION` constant. Otherwise browsers can keep the old files for up to 10 minutes, and the offline copy is
+not renewed properly. The footer shows the version and has a "Reload latest version" button.
 
 ## Running locally
 
