@@ -209,7 +209,7 @@ function escapeHtml(s) {
 const map = L.map('map').setView([20, 10], 2);
 const BASEMAP_KEY = 'reisewetter.basemap';
 const BASEMAPS = {
-  Streets: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  Streets: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 18,
     className: 'basemap',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
