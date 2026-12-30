@@ -25,6 +25,9 @@ Bump the version in four places: in `index.html` the `app-version` meta tag and 
 in `sw.js` the `VERSION` constant. Otherwise browsers can keep the old files for up to 10 minutes, and the offline copy is
 not renewed properly. The footer shows the version and has a "Reload latest version" button.
 
+Every push to `main` first runs automatic checks: the four versions must match, and the app must work in a browser. The
+site is only published if they pass. They also run on pull requests; see [`tools/checks/README.md`](tools/checks/README.md).
+
 ## Running locally
 
 ```

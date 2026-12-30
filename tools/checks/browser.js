@@ -1,0 +1,286 @@
+// Opens the app in Chromium and walks through its main features. Leaflet and Plotly come from npm
+// packages, and Open-Meteo and the map tiles are stand-ins, so nothing is fetched from outside.
+// How to run it: tools/checks/README.md. Screenshots go to the folder in SCREENSHOTS, if set.
+const fs = require('fs'), http = require('http'), path = require('path'), zlib = require('zlib');
+const assert = require('assert');
+const { chromium } = require('playwright');
+
+const ROOT = path.join(__dirname, '..', '..');
+const TIMEOUT = 15000;
+const NOW = new Date('2027-05-12T10:00:00Z'); // every run starts at this moment, so the day does not matter
+const TYPES = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png',
+};
+
+// ---- Local web server ----
+
+function startServer() {
+  const server = http.createServer((req, res) => {
+    let file = path.join(ROOT, decodeURIComponent(new URL(req.url, 'http://localhost').pathname));
+    if (file.endsWith(path.sep)) file += 'index.html';
+    if (!file.startsWith(ROOT + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+// ---- Stand-ins for the external services ----
+
+// A 256 x 256 PNG in one colour.
+function png(r, g, b) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(body.length + 8);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(zlib.crc32(body), body.length + 4);
+    return out;
+  };
+  const head = Buffer.from([0, 0, 1, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0]);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(256 * 3, Buffer.from([r, g, b]))]);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(256).fill(row)))), chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+const BASE_TILE = png(221, 221, 221);
+const TERRAIN_TILE = png(129, 244, 0); // 129 * 256 + 244 - 32768 = 500 m
+
+function daily(firstDay, count, members) {
+  const out = { time: [] };
+  for (let i = 0; i < count; i++) out.time.push(new Date(NOW.getTime() + (firstDay + i) * 86400000).toISOString().slice(0, 10));
+  const names = [''].concat(Array.from({ length: members }, (_, m) => `_member${String(m + 1).padStart(2, '0')}`));
+  names.forEach((suffix, m) => {
+    out['temperature_2m_max' + suffix] = out.time.map((_, i) => 20 + (i % 5) + m / 10);
+    out['temperature_2m_min' + suffix] = out.time.map((_, i) => 10 + (i % 5) + m / 10);
+    out['precipitation_sum' + suffix] = out.time.map((_, i) => (i % 3 ? 0 : 2 + m / 10));
+  });
+  return { daily: out };
+}
+
+// The file of an installed npm package that a CDN address stands for. The versions must agree.
+function libraryFile(url) {
+  const leaflet = url.match(/^https:\/\/unpkg\.com\/leaflet@([^/]+)\/(dist\/.+)$/);
+  const plotly = url.match(/^https:\/\/cdn\.plot\.ly\/plotly-(.+)\.min\.js$/);
+  if (!leaflet && !plotly) return null;
+  const [name, version, file] = leaflet ? ['leaflet', leaflet[1], leaflet[2]] : ['plotly.js-dist-min', plotly[1], 'plotly.min.js'];
+  const manifest = require.resolve(`${name}/package.json`);
+  const installed = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
+  if (installed !== version) {
+    throw new Error(`The app loads ${name} ${version}, but ${installed} is installed for the checks. Change it in .github/workflows/checks.yml.`);
+  }
+  return path.join(path.dirname(manifest), file);
+}
+
+async function openContext(browser, origin, problems, options) {
+  const context = await browser.newContext(Object.assign({ timezoneId: 'Europe/Berlin', locale: 'en-GB' }, options));
+  context.setDefaultTimeout(TIMEOUT);
+  await context.clock.setSystemTime(NOW);
+  await context.route((url) => url.origin !== origin, (route) => {
+    const url = route.request().url();
+    const headers = { 'access-control-allow-origin': '*' };
+    const { hostname, pathname } = new URL(url);
+    const json = (data) => route.fulfill({ headers, json: data });
+    try {
+      const lib = libraryFile(url);
+      if (lib) return route.fulfill({ headers, path: lib });
+    } catch (err) {
+      problems.push(err.message);
+      return route.abort();
+    }
+    if (/(^|\.)tile\.openstreetmap\.org$/.test(hostname) || hostname === 'tile.opentopomap.org') {
+      return route.fulfill({ headers, contentType: 'image/png', body: BASE_TILE });
+    }
+    if (url.startsWith('https://s3.amazonaws.com/elevation-tiles-prod/terrarium/')) {
+      return route.fulfill({ headers, contentType: 'image/png', body: TERRAIN_TILE });
+    }
+    if (hostname === 'api.open-meteo.com' && pathname === '/v1/elevation') return json({ elevation: [40] });
+    if (hostname === 'api.open-meteo.com' && pathname === '/v1/forecast') return json(daily(-3, 19, 0));
+    if (hostname === 'seasonal-api.open-meteo.com' && pathname === '/v1/seasonal') return json(daily(0, 46, 50));
+    problems.push(`Request to a service without a stand-in: ${url}`);
+    return route.abort();
+  });
+  return context;
+}
+
+function watch(page, problems) {
+  page.on('pageerror', (err) => problems.push(`Page error: ${err.stack || err}`));
+  page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`Console error: ${msg.text()} ${msg.location().url || ''}`); });
+}
+
+async function openPage(context, origin, problems) {
+  const page = await context.newPage();
+  watch(page, problems);
+  await page.goto(origin + '/');
+  return page;
+}
+
+// ---- Steps ----
+// The app is a classic script, so its top-level variables (map, markers, climate, ...) are readable in evaluate().
+
+async function clickMap(page, lat, lon) {
+  const box = await page.locator('#map').boundingBox();
+  const p = await page.evaluate(([la, lo]) => { const q = map.latLngToContainerPoint([la, lo]); return { x: q.x, y: q.y }; }, [lat, lon]);
+  await page.mouse.click(box.x + p.x, box.y + p.y);
+}
+
+const placesReady = (page, count) => page.waitForFunction((n) => markers.length === n
+  && markers.every((m) => m.status === 'ready' && m.altitude.status === 'ready' && m.forecast.status === 'ready'), count);
+
+const chartTraces = (page) => page.evaluate(() => CHART_SPECS.map((s) => document.getElementById(s.id).data
+  .filter((t) => t.y.length && t.y.every(Number.isFinite)).length));
+
+// Sum over the world overlay's pixels: 0 = nothing drawn, and it changes when the colours do.
+const overlaySum = (page) => page.evaluate(() => (overlayCanvas
+  ? overlayCanvas.getContext('2d').getImageData(0, 0, overlayCanvas.width, overlayCanvas.height).data.reduce((a, b) => a + b, 0) : 0));
+
+// The app writes this footer text last, after it has parsed the data and redrawn everything.
+const dataStored = (page) => page.waitForFunction(() => climate && places && heights
+  && /stored.*places/.test(document.getElementById('data-label').textContent));
+
+// What the page looked like when a step failed, for the log.
+const pageState = (page) => page.evaluate(() => JSON.stringify({
+  window: [innerWidth, innerHeight], pageWidth: document.documentElement.scrollWidth, map: map.getSize(),
+  mapBox: map.getContainer().getBoundingClientRect(), data: document.getElementById('data-label').textContent,
+  markers: markers.map((m) => ({ lat: m.lat, lon: m.lon, status: m.status, error: m.errorMessage, altitude: m.altitude, forecast: m.forecast && m.forecast.status })),
+}));
+
+async function main() {
+  const version = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8').match(/name="app-version" content="([^"]*)"/)[1];
+  const server = await startServer();
+  const origin = `http://localhost:${server.address().port}`;
+  const browser = await chromium.launch();
+  const problems = [];
+  const shots = process.env.SCREENSHOTS;
+  if (shots) fs.mkdirSync(shots, { recursive: true });
+  const openPages = [];
+  const screenshot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) }); };
+  const step = async (name, fn) => {
+    try {
+      await fn();
+      assert.deepStrictEqual(problems, []);
+    } catch (err) {
+      for (const [i, page] of openPages.entries()) {
+        await screenshot(page, `failed-${i}`).catch(() => {});
+        console.error(await pageState(page).catch((e) => `No page state: ${e.message}`));
+      }
+      if (problems.length) console.error(problems.join('\n'));
+      if (process.env.GITHUB_ACTIONS) console.error(`::error::Browser check failed: ${name}`);
+      throw new Error(`${name}: ${err.stack}`);
+    }
+    console.log(`ok  ${name}`);
+  };
+
+  try {
+    const context = await openContext(browser, origin, problems, { viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+    let page;
+
+    await step('the app starts and shows its version', async () => {
+      page = await openPage(context, origin, problems);
+      openPages.push(page);
+      await page.getByText(`Reisewetter v${version}`, { exact: true }).waitFor();
+    });
+    await step('the climate data downloads and colours the map', async () => {
+      await page.getByRole('button', { name: 'Download climate data' }).click();
+      await dataStored(page);
+      assert(await overlaySum(page) > 0, 'the overlay is empty');
+    });
+    await step('a reload uses the stored data without a new download prompt', async () => {
+      // initData asks for the manifest last and shows the prompt right after it.
+      const manifest = page.waitForResponse(/climate-manifest\.json/);
+      await page.reload();
+      await (await manifest).finished();
+      await dataStored(page);
+      await page.waitForTimeout(500);
+      assert.strictEqual(await page.locator('.data-button').count(), 0, 'the download prompt is back');
+    });
+    await step('two places show climate and forecast', async () => {
+      await page.evaluate(() => map.setView([47, 6], 5, { animate: false }));
+      await clickMap(page, 52.52, 13.4);
+      await placesReady(page, 1);
+      await clickMap(page, 41.9, 12.5);
+      await placesReady(page, 2);
+      const names = await page.locator('.legend-item').allInnerTexts();
+      assert(/Berlin/.test(names[0]) && /Rome/.test(names[1]), `unexpected names: ${names.join(' | ')}`);
+    });
+    await step('the reference mode switches for map and charts', async () => {
+      const inTitle = page.locator('.chart-ref', { hasText: 'difference to ★ Berlin' });
+      assert.strictEqual(await inTitle.count(), 4, 'the charts are not relative to Berlin');
+      const relative = { traces: await chartTraces(page), overlay: await overlaySum(page) };
+      await page.locator('#rel-charts').uncheck();
+      await page.locator('#rel-map').uncheck();
+      assert.strictEqual(await inTitle.count(), 0, 'the charts are still relative');
+      const absolute = { traces: await chartTraces(page), overlay: await overlaySum(page) };
+      // Climate: 3 lines per place. Forecast: 2 per place, but none for the reference in relative charts.
+      assert.deepStrictEqual(relative.traces, [8, 8, 8, 8], 'lines in the relative charts');
+      assert.deepStrictEqual(absolute.traces, [10, 10, 10, 10], 'lines in the absolute charts');
+      assert.notStrictEqual(absolute.overlay, relative.overlay, 'the map colours did not change');
+      await screenshot(page, 'desktop');
+    });
+    await step('pins, colours and the reference survive a reload', async () => {
+      const pins = () => page.evaluate(() => markers.map((m) => [m.lat.toFixed(6), m.lon.toFixed(6), m.color, m.id === referenceId]));
+      await page.locator('.legend-ref').nth(1).click(); // Rome instead of the first pin
+      const before = await pins();
+      await page.reload();
+      await dataStored(page);
+      await placesReady(page, 2);
+      assert.deepStrictEqual(await pins(), before);
+      assert(before[1][3], 'Rome is not the reference');
+    });
+    await step('the detailed map is drawn from zoom 6, the world map below it', async () => {
+      await page.evaluate(() => map.setView([47, 11], 7, { animate: false }));
+      await page.waitForFunction(() => map.hasLayer(fineLayer) && !map.hasLayer(overlayLayer) && fineTiles.size > 0
+        && [...fineTiles].every((c) => c._elev && c.getContext('2d').getImageData(128, 128, 1, 1).data[3] === 255));
+      await screenshot(page, 'zoomed-in');
+      await page.evaluate(() => map.setView([47, 11], 5, { animate: false }));
+      await page.waitForFunction(() => !map.hasLayer(fineLayer) && map.hasLayer(overlayLayer));
+    });
+    await step('the app fits a phone screen', async () => {
+      const desktop = page;
+      page = await context.newPage();
+      openPages[0] = page;
+      watch(page, problems);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(origin + '/');
+      await desktop.close();
+      await dataStored(page);
+      await page.waitForFunction(() => map.getSize().x > 0 && map.getSize().x <= 390);
+      await clickMap(page, 48, 10); // southern Germany, in view at the start position
+      await placesReady(page, 3); // with the two stored pins
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert(width <= 390, `the page is ${width} px wide`);
+      await screenshot(page, 'phone');
+    });
+    await context.close();
+    openPages.length = 0;
+
+    const offline = await openContext(browser, origin, problems, { serviceWorkers: 'allow' });
+    await step('the app opens again without a network', async () => {
+      const p = await openPage(offline, origin, problems);
+      openPages.push(p);
+      await p.waitForFunction(() => navigator.serviceWorker.controller);
+      await p.evaluate(async (v) => {
+        for (const url of ['./', `app.js?v=${v}`, `style.css?v=${v}`]) {
+          if (!await caches.match(url)) throw new Error(`${url} is not stored`);
+        }
+      }, version);
+      p.removeAllListeners('console'); // failed requests are expected from here on
+      await offline.unrouteAll();
+      await offline.setOffline(true);
+      server.close();
+      server.closeAllConnections();
+      await p.reload();
+      await p.getByText(`Reisewetter v${version}`, { exact: true }).waitFor();
+    });
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main().then(() => console.log('Browser check passed.'), (err) => { console.error(`FAILED  ${err.message}`); process.exit(1); });

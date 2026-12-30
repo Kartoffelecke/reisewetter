@@ -15,9 +15,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Nothing is published unless these pass.
+  checks:
+    uses: ./.github/workflows/checks.yml
+    permissions:
+      contents: read
+
   # Upload and deploy run as separate jobs (as in GitHub's Pages template), so the
   # artifact is fully registered before deploy-pages looks it up.
   build:
+    needs: checks
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

@@ -1,0 +1,51 @@
+name: Checks
+
+# Runs on pull requests, and before every deployment (called by deploy-pages.yml).
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  versions:
+    name: Versions match
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: node tools/checks/versions.js
+
+  browser:
+    name: App works in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Installed outside the repository, so the site itself stays without packages or a build step.
+      # Leaflet and Plotly must have the versions that index.html loads.
+      - name: Install the browser and libraries
+        run: |
+          npm install --prefix "$RUNNER_TEMP/checks" --no-audit --no-fund playwright@1.63.0 leaflet@1.9.4 plotly.js-dist-min@2.35.2
+          "$RUNNER_TEMP/checks/node_modules/.bin/playwright" install --with-deps --only-shell chromium
+
+      - name: Check the app
+        run: node tools/checks/browser.js
+        env:
+          NODE_PATH: ${{ runner.temp }}/checks/node_modules
+          SCREENSHOTS: ${{ runner.temp }}/screenshots
+
+      - name: Keep the screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 14
+          if-no-files-found: ignore
